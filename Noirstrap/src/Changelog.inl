@@ -4,6 +4,9 @@
 struct ChangeLine { int tag; const char* en; const char* es; };
 struct Release { const char* ver; int y, m, d; const char* nameEn; const char* nameEs; const ChangeLine* lines; int count; };
 
+static const ChangeLine kV251[] = {
+    { 0, "New icon: four Roblox-style blocks in white neon. The app's logo matches it.", "Nuevo icono: cuatro bloques estilo Roblox en neón blanco. El logo de la app también." },
+};
 static const ChangeLine kV250[] = {
     { 0, "Speedrun timer: a big timer to the millisecond in the top-left of Roblox.", "Cronómetro speedrun: un temporizador grande al milisegundo arriba a la izquierda de Roblox." },
     { 0, "One key does it all: F1 starts, pauses, then resets. Alt + T hides it.", "Una sola tecla: F1 inicia, pausa y luego reinicia. Alt + T lo oculta." },
@@ -78,6 +81,7 @@ static const ChangeLine kV100[] = {
 
 #define NS_REL(v, y, m, d, en, es, arr) { v, y, m, d, en, es, arr, (int)(sizeof arr / sizeof arr[0]) }
 static const Release kReleases[] = {
+    NS_REL("2.5.1", 2026, 11, 28, "Neon", "Neón", kV251),
     NS_REL("2.5.0", 2026, 11, 28, "Split", "Split", kV250),
     NS_REL("2.4.0", 2026, 11, 28, "Signal", "Señal", kV240),
     NS_REL("2.3.0", 2026, 11, 28, "Noir & Motion", "Noir y movimiento", kV230),
