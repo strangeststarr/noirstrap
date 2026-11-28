@@ -1198,6 +1198,7 @@ static void PageSettings(Config& c) {
 
     BeginCard("misc", "BEHAVIOUR");
     ToggleRow("Start menu", "Shows the Launch / Settings screen when you open Noirstrap. Off goes straight to these settings.", &c.showStartMenu);
+    ToggleRow("Hide when Roblox opens", "When you launch from this window, Noirstrap moves to the tray once the game is up. Open it again from the tray icon.", &c.hideOnLaunch);
     ToggleRow("Close when idle", "After a launch, Noirstrap exits by itself once every Roblox client has closed (unless you opened these settings).", &c.exitWhenIdle);
     ImGui::Dummy(ImVec2(0, 2 * S));
     if (Button("Open data folder", ImVec2(0, 42 * S), Btn::Ghost)) util::OpenInExplorer(util::AppDir());

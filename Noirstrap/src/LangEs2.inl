@@ -309,3 +309,6 @@
     { "Timer key", "Tecla del cronómetro" },
     { "Press once to start, again to pause, again to reset. Only works while you're in Roblox or Noirstrap.",
       "Púlsala una vez para iniciar, otra para pausar y otra para reiniciar. Solo funciona mientras estás en Roblox o Noirstrap." },
+    { "Hide when Roblox opens", "Ocultar al abrir Roblox" },
+    { "When you launch from this window, Noirstrap moves to the tray once the game is up. Open it again from the tray icon.",
+      "Si lanzas desde esta ventana, Noirstrap pasa a la bandeja cuando el juego ya está abierto. Ábrelo de nuevo desde el icono de la bandeja." },

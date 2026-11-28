@@ -61,6 +61,7 @@ enum class Mode { Start, Splash, Full, Panel, Music, Setup, WhatsNew, Update, Af
 static Mode g_mode = Mode::Full;
 static Mode g_prevMode = Mode::Full;     // what to go back to when the panel closes
 static bool g_prevVisible = false;
+static bool g_prevIconic = false;        // the settings window was minimized when the panel opened
 static HWND g_panelReturn = nullptr;     // Roblox window to refocus after the panel
 static uint64_t g_panelOpenedAt = 0;
 static bool g_startLaunching = false;    // start menu "Launch Roblox" was clicked
@@ -325,6 +326,17 @@ static void PlacePanel(HWND roblox, Mode kind) {
     }
     x = std::clamp<int>(x, mi.rcMonitor.left, std::max<int>(mi.rcMonitor.left, mi.rcMonitor.right - w));
     y = std::clamp<int>(y, mi.rcMonitor.top, std::max<int>(mi.rcMonitor.top, mi.rcMonitor.bottom - h));
+    // A minimized window ignores the resize (it only moves its minimized spot), and restoring it
+    // afterwards would bring back the old settings size. Set the restored rect first.
+    if (IsIconic(app::g_hwnd)) {
+        WINDOWPLACEMENT wpl{ sizeof wpl };
+        GetWindowPlacement(app::g_hwnd, &wpl);
+        LONG ox = mi.rcWork.left - mi.rcMonitor.left, oy = mi.rcWork.top - mi.rcMonitor.top;   // workspace coords
+        wpl.rcNormalPosition = { x - ox, y - oy, x - ox + w, y - oy + h };
+        wpl.showCmd = SW_SHOWNOACTIVATE;
+        wpl.flags = 0;
+        SetWindowPlacement(app::g_hwnd, &wpl);
+    }
     // Resize/show without activating; the caller activates exactly once.
     SetWindowPos(app::g_hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
 }
@@ -340,6 +352,7 @@ static void OpenPanel(HWND roblox, Mode kind) {
     }
     g_prevMode = g_mode;
     g_prevVisible = IsWindowVisible(app::g_hwnd) && !IsIconic(app::g_hwnd);
+    g_prevIconic = IsWindowVisible(app::g_hwnd) && IsIconic(app::g_hwnd);
     g_panelReturn = roblox;
     g_mode = kind;
     g_panelOpenedAt = GetTickCount64();
@@ -422,13 +435,19 @@ void Restart() {
 
 void ClosePanel() {
     if (!IsPanel()) return;
-    util::Log("ClosePanel (prevVisible=%d prevMode=%d)", g_prevVisible, (int)g_prevMode);
+    util::Log("ClosePanel (prevVisible=%d prevIconic=%d prevMode=%d)", g_prevVisible, g_prevIconic, (int)g_prevMode);
     filters::SetForce(false);
     media::SetFast(false);
     config::Save();
     g_mode = g_prevMode;
     SetWindowPos(g_hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    if (!g_prevVisible) ShowWindow(g_hwnd, SW_HIDE);
+    if (g_prevIconic) {
+        // it was minimized: back on the taskbar at its own size, not gone
+        RECT r = CenteredRect(g_mode);
+        SetWindowPos(g_hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        ShowWindow(g_hwnd, SW_SHOWMINNOACTIVE);
+    }
+    else if (!g_prevVisible) ShowWindow(g_hwnd, SW_HIDE);
     else {
         // go back to the old size, behind the game
         SIZE b = BaseSize(g_mode);
@@ -1197,6 +1216,26 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
                 g_readyAt = 0;
                 app::HideToTray();
                 if (g_mode == Mode::Start) { g_startLaunching = false; g_mode = Mode::Full; }
+            }
+        }
+
+        // Optional: a launch from the settings window tucks it into the tray once the game is up
+        {
+            static uint64_t seenLaunch = 0, hideSince = 0;
+            static int hideBase = 0;
+            uint64_t ll = launcher::LastLaunchTick();
+            bool hideOn;
+            { std::lock_guard lk(config::Mutex()); hideOn = config::Get().hideOnLaunch; }
+            if (ll != seenLaunch) {
+                seenLaunch = ll;
+                bool settingsUp = g_mode == Mode::Full && IsWindowVisible(app::g_hwnd) && !IsIconic(app::g_hwnd);
+                hideSince = hideOn && settingsUp && !g_noShow ? ll : 0;
+                hideBase = RobloxWindows();
+            }
+            if (hideSince) {
+                bool up = RobloxWindows() > hideBase || now - hideSince > 25000;
+                if (g_mode != Mode::Full || !IsWindowVisible(app::g_hwnd) || !launcher::LastError().empty()) hideSince = 0;
+                else if (up && now - hideSince > 800) { hideSince = 0; util::Log("hide on launch"); app::HideToTray(); }
             }
         }
 

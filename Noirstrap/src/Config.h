@@ -128,6 +128,7 @@ struct Config {
     SpeedrunCfg speedrun;
     // ---- Startup
     bool showStartMenu = true;
+    bool hideOnLaunch  = false;   // settings window tucks into the tray once Roblox opens from it
 
     // ---- Multi-instance / launching
     bool multiInstance      = true;
