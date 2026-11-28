@@ -522,7 +522,22 @@ static void PageHeader(const char* title, const char* sub) {
     ImGui::Dummy(ImVec2(0, 14 * S));
 }
 
-// The app icon, drawn (so it can animate): black rounded tile, hairline border, white N.
+// The app icon, drawn (so it can animate): black rounded tile, hairline border, and four tilted
+// Roblox-style blocks as white neon outlines (same proportions as res/app.ico, 896-unit tile).
+static void NeonBlock(ImDrawList* dl, ImVec2 c, float half, float rad, float cs, float sn) {
+    const int seg = 6;
+    static const float kx[4] = { 1, -1, -1, 1 }, ky[4] = { 1, 1, -1, -1 };   // corner order, going round
+    for (int k = 0; k < 4; ++k) {
+        float cx = kx[k] * (half - rad), cy = ky[k] * (half - rad);
+        float a0 = k * IM_PI * 0.5f;
+        for (int i = 0; i <= seg; ++i) {
+            float a = a0 + (IM_PI * 0.5f) * i / seg;
+            float x = cx + std::cos(a) * rad, y = cy + std::sin(a) * rad;
+            dl->PathLineTo(ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs));
+        }
+    }
+}
+
 static void Logo(ImDrawList* dl, ImVec2 c, float size, float alpha, float glow) {
     float r = size * 0.22f;
     ImVec2 a(c.x - size * 0.5f, c.y - size * 0.5f), b(c.x + size * 0.5f, c.y + size * 0.5f);
@@ -532,9 +547,23 @@ static void Logo(ImDrawList* dl, ImVec2 c, float size, float alpha, float glow) 
     }
     dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, (int)(255 * alpha)), r);
     dl->AddRect(a, b, IM_COL32(255, 255, 255, (int)(80 * alpha)), r, 0, std::max(1.f, size / 64.f));
-    float fs = size * 0.62f;
-    ImVec2 ts = F.hero->CalcTextSizeA(fs, FLT_MAX, 0, "N");
-    dl->AddText(F.hero, fs, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.52f), IM_COL32(255, 255, 255, (int)(255 * alpha)), "N");
+
+    const float u = size / 896.f;                       // icon units -> pixels
+    const float half = 125 * u, rad = 40 * u, off = 145 * u;
+    const float ang = 15 * IM_PI / 180.f, cs = std::cos(ang), sn = std::sin(ang);
+    const float core = std::max(1.3f, 17 * u);
+    const float halo = Clamp01((size - 22.f) / 40.f);   // the neon glow only where there's room for it
+    for (int q = 0; q < 4; ++q) {
+        float ox = (q & 1 ? 1 : -1) * off, oy = (q & 2 ? 1 : -1) * off;
+        ImVec2 bc(c.x + ox * cs - oy * sn, c.y + ox * sn + oy * cs);
+        if (halo > 0)
+            for (int k = 3; k >= 1; --k) {
+                NeonBlock(dl, bc, half, rad, cs, sn);
+                dl->PathStroke(IM_COL32(255, 255, 255, (int)(22 * alpha * halo)), ImDrawFlags_Closed, core + k * 7 * u * 2);
+            }
+        NeonBlock(dl, bc, half, rad, cs, sn);
+        dl->PathStroke(IM_COL32(255, 255, 255, (int)(255 * alpha)), ImDrawFlags_Closed, core);
+    }
 }
 
 static void LaunchStatusBlock(float w) {
