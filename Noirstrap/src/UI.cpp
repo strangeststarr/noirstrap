@@ -1223,7 +1223,7 @@ static void PageSettings(Config& c) {
         float bwn = std::max(120 * S, Measure(F.semi, F.semi->LegacySize, "What's new").x + 32 * S);
         ImVec2 top = ImGui::GetCursorPos();
         Text(F.semi, C_TEXT, "Noirstrap %s", setup::kVersion);
-        Text(F.tiny, C_FAINT, "%s", "Feels paid. Costs nothing.");
+        Text(F.tiny, C_FAINT, "%s", T("Roblox, in black and white."));
         ImVec2 after = ImGui::GetCursorPos();
         ImGui::SetCursorPos(ImVec2(top.x + ImGui::GetContentRegionAvail().x - bwn, top.y));
         if (Button("What's new", ImVec2(bwn, 40 * S), Btn::Ghost)) app::OpenWhatsNew();

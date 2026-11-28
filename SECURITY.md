@@ -1,7 +1,5 @@
 # Security
 
-**Safe downloads. Zero worries. Just play.**
-
 ## Only download Noirstrap from this GitHub page
 
 Noirstrap is only released here, on this repository's **Releases** page.

@@ -162,7 +162,7 @@
     { "That isn't a TrueType or OpenType font (.ttf / .otf).", "Eso no es una fuente TrueType u OpenType (.ttf / .otf)." },
     { "Couldn't read that file.", "No se pudo leer ese archivo." }, { "Couldn't save it.", "No se pudo guardar." },
     // 2.0: tagline, What's new, updater
-    { "Feels paid. Costs nothing.", "Se siente de pago. No cuesta nada." },
+    { "Roblox, in black and white.", "Roblox, en blanco y negro." },
     { "What's new", "Novedades" }, { "WHAT'S NEW", "NOVEDADES" }, { "EARLIER UPDATES", "ACTUALIZACIONES ANTERIORES" },
     { "NEW", "NUEVO" }, { "BETTER", "MEJOR" }, { "FIX", "ARREGLO" }, { "Thanks for using Noirstrap.", "Gracias por usar Noirstrap." },
     { "UPDATE", "ACTUALIZACIÓN" }, { "UPDATED", "ACTUALIZADO" }, { "UPDATE FAILED", "FALLÓ LA ACTUALIZACIÓN" },
@@ -220,7 +220,6 @@
     { "SAFETY", "SEGURIDAD" }, { "Only download Noirstrap from its official GitHub page.", "Descarga Noirstrap solo desde su página oficial de GitHub." },
     { "Copies on other websites, forks and YouTube videos don't come from the developer and can hide malware. To check a copy, run certutil -hashfile Noirstrap.exe SHA256 and compare the result with the official release page (Settings > About has the exact command).",
       "Las copias de otras webs, forks y videos de YouTube no son del desarrollador y pueden esconder malware. Para comprobar una copia, ejecuta certutil -hashfile Noirstrap.exe SHA256 y compara el resultado con la página oficial (en Ajustes > Acerca de está el comando exacto)." },
-    { "Safe downloads. Zero worries. Just play.", "Descargas seguras. Cero preocupaciones. Solo juega." },
     { "Open official page", "Abrir página oficial" }, { "FINGERPRINT (SHA-256)", "HUELLA (SHA-256)" }, { "Working it out...", "Calculando..." },
     { "Copy", "Copiar" }, { "Fingerprint copied", "Huella copiada" },
     { "Don't trust the number above on its own: a tampered copy could show a fake one. Check the file with Windows instead:",

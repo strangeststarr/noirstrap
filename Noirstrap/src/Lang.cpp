@@ -80,18 +80,18 @@ std::string Greeting(const std::string& nick) {
 
 std::string GreetingLine() {
     static const char* en[5][4] = {
-        { "Fresh servers, fresh start.", "Coffee first, then Roblox.", "Let's make today a W.", "Morning grind hits different." },
-        { "Perfect time for a quick session.", "Your alts are waiting.", "Afternoon grind, let's go.", "One game turns into five, right?" },
-        { "Prime time for gaming.", "Squad's probably online by now.", "Wind down with a few rounds.", "The servers are packed tonight." },
-        { "Night sessions are the best sessions.", "One more game, then bed. Maybe.", "Lights off, game on.", "Late-night lobbies hit different." },
-        { "Midnight gaming is the best gaming.", "Sleep is optional, right?", "The night shift is online.", "Quiet servers, big plays." },
+        { "New day, new servers.", "Coffee first, then Roblox.", "Early start today.", "Hope you slept well." },
+        { "Good time for a quick session.", "Your alts are waiting.", "What are we playing today?", "One game turns into five, right?" },
+        { "Good time to play.", "Your friends are probably online.", "A few rounds to wind down.", "Servers are busy tonight." },
+        { "Late session tonight?", "One more game, then bed. Maybe.", "Don't stay up too late.", "Servers are quieter this late." },
+        { "It's late. One more?", "Sleep can wait, apparently.", "Everyone else is asleep.", "Take a break soon." },
     };
     static const char* es[5][4] = {
-        { "Servidores nuevos, día nuevo.", "Primero café, luego Roblox.", "Hoy toca ganar.", "El grind de la mañana pega distinto." },
-        { "Buen momento para una partida rápida.", "Tus alts te esperan.", "Grind de tarde, ¡vamos!", "Una partida y terminan siendo cinco, ¿no?" },
-        { "Hora perfecta para jugar.", "Seguro que tu squad ya está conectado.", "Relájate con unas rondas.", "Los servidores están llenos esta noche." },
-        { "Las sesiones de noche son las mejores.", "Una partida más y a dormir. Quizá.", "Luces fuera, juego encendido.", "Los lobbies de noche pegan distinto." },
-        { "Jugar a medianoche es lo mejor.", "Dormir es opcional, ¿no?", "El turno de noche está conectado.", "Servidores tranquilos, jugadas grandes." },
+        { "Día nuevo, servidores nuevos.", "Primero café, luego Roblox.", "Hoy empiezas temprano.", "Espero que hayas dormido bien." },
+        { "Buen momento para una partida rápida.", "Tus alts te esperan.", "¿A qué jugamos hoy?", "Una partida y terminan siendo cinco, ¿no?" },
+        { "Buen momento para jugar.", "Seguro que tus amigos ya están conectados.", "Unas rondas para relajarte.", "Los servidores están llenos esta noche." },
+        { "¿Sesión de noche?", "Una partida más y a dormir. Quizá.", "No te acuestes muy tarde.", "A estas horas los servidores están más tranquilos." },
+        { "Es tarde. ¿Una más?", "Parece que el sueño puede esperar.", "Todos los demás ya duermen.", "Tómate un descanso pronto." },
     };
     // one line per part of the day, picked at random the first time that part comes up
     static int pickedFor = -1, pick = 0;

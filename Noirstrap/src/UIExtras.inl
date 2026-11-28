@@ -1,7 +1,6 @@
 // Included by UI.cpp: the anti-AFK panel and its Settings card, backup & restore, the official-source
 // notice, and the Ctrl+K command palette.
 
-static const char* kSafeLine = "Safe downloads. Zero worries. Just play.";
 
 // ------------------------------------------------------------------ toasts from worker threads
 static std::mutex g_toastMx;
@@ -28,8 +27,6 @@ static void OfficialSource(float wrapW) {
         Text(F.semi, C_TEXT, "%s", show.c_str());
     }
     Wrapped(C_DIM, "Copies on other websites, forks and YouTube videos don't come from the developer and can hide malware. To check a copy, run certutil -hashfile Noirstrap.exe SHA256 and compare the result with the official release page (Settings > About has the exact command).", x + wrapW);
-    ImGui::Dummy(ImVec2(0, 2 * S));
-    Text(F.tiny, C_FAINT, "%s", kSafeLine);
     ImGui::EndGroup();
     float y1 = ImGui::GetItemRectMax().y;
     dl->AddRectFilled(ImVec2(top.x, top.y + 2 * S), ImVec2(top.x + 3 * S, y1), A(C_WHITE), 2 * S);   // accent bar

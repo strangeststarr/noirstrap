@@ -1,7 +1,7 @@
 // Launch intro, the "What's new" screen and the updater screen (included by UI.cpp).
 #include "Changelog.inl"
 
-static const char* kTagline = "Feels paid. Costs nothing.";
+static const char* kTagline = "Roblox, in black and white.";
 
 static float EaseInOut(float t) { t = Clamp01(t); return t < 0.5f ? 4 * t * t * t : 1.f - std::pow(-2.f * t + 2.f, 3.f) * 0.5f; }
 static float Hash01(int i, int k) {
