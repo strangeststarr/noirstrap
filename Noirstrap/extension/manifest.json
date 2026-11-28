@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Noirstrap Music Link",
+  "version": "1.1.0",
+  "description": "Shows your YouTube Music or Spotify queue and playlists in Noirstrap's in-game music panel and plays the song you pick there. Talks only to Noirstrap on this PC.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzM2LEX8EIWjY6eeEAhkvCA/M+f0doLISlur1sFzM3bYybHGg/hzlPGKUJo2Y0sZNbVuJRM26eLf4MV2HhnKsUfpjJVh4uKPbAjn9WQo6xaNFCiaJ5G7JS8YJUEu9L4LPhmTXn5kchZrIyZP+xMM5Y90aNda1lqYfEyKq6/Jh+cQLF1eo64QdqHg0pus4cU5CscLnLzWw8KlMRqZPjQBa9nxuDN6OZjOuA4H9NeP2QzbD4fLJ4cauxYi6IEmGQIXrwKP7Vp0XiHisn25/l7dO+RIUU7+UfVgwhwHfiXjD7L9C4KiDl+8FLZlgDAncX3d8AnkUH1t6pserIxGiE2uoUwIDAQAB",
+  "icons": {
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "spotify.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://music.youtube.com/*",
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

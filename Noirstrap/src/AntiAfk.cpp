@@ -1,0 +1,288 @@
+#include "AntiAfk.h"
+#include "Config.h"
+#include "Util.h"
+#include <atomic>
+#include <thread>
+#include <mutex>
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include "Hotkeys.h"
+#include "Lang.h"
+#include <objidl.h>
+namespace Gdiplus { using std::min; using std::max; }
+#include <gdiplus.h>
+using namespace Gdiplus;
+
+namespace afk {
+
+static std::thread g_thread;
+static std::atomic<bool> g_run{ false };
+static std::atomic<HWND> g_target{ nullptr };
+static std::atomic<bool> g_on{ false };
+static std::atomic<int> g_state{ (int)State::Off };
+static std::thread g_badgeThread;
+
+// ------------------------------------------------------------------ on-screen badge
+// While it's running, a small pill sits at the top centre of the game window so it's never
+// forgotten: pulsing dot, "ANTI-AFK ON", and the key that stops it. Click-through, never focused.
+static void PaintBadge(Graphics& g, int W, int H, float k, float pulse, const std::string& keyName) {
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+    g.Clear(Color(0, 0, 0, 0));
+    float r = H * 0.5f - 1;
+    GraphicsPath path;
+    path.AddArc(1.f, 1.f, r * 2, r * 2, 90, 180);
+    path.AddArc(W - 1 - r * 2, 1.f, r * 2, r * 2, 270, 180);
+    path.CloseFigure();
+    SolidBrush bg(Color(215, 10, 10, 11));
+    g.FillPath(&bg, &path);
+    Pen border(Color(70, 255, 255, 255), 1.f * k);
+    g.DrawPath(&border, &path);
+    float cx = 16 * k, cy = H * 0.5f;
+    SolidBrush halo(Color((BYTE)(70 * pulse), 255, 255, 255));
+    float hr = (4 + 3 * pulse) * k;
+    g.FillEllipse(&halo, cx - hr, cy - hr, hr * 2, hr * 2);
+    SolidBrush dot(Color(255, 255, 255, 255));
+    g.FillEllipse(&dot, cx - 3.5f * k, cy - 3.5f * k, 7 * k, 7 * k);
+    FontFamily ff(L"Segoe UI Semibold");
+    Font f1(&ff, 9.5f * k, FontStyleRegular, UnitPoint);
+    Font f2(&ff, 9.f * k, FontStyleRegular, UnitPoint);
+    std::wstring t1 = util::Widen(lang::T("ANTI-AFK ON"));
+    std::wstring t2 = util::Widen(std::string("·  ") + keyName + " " + lang::T("to stop"));
+    StringFormat sf; sf.SetLineAlignment(StringAlignmentCenter);
+    RectF box;
+    g.MeasureString(t1.c_str(), -1, &f1, PointF(0, 0), &box);
+    SolidBrush white(Color(255, 245, 245, 245)), dim(Color(255, 150, 150, 150));
+    g.DrawString(t1.c_str(), -1, &f1, RectF(28 * k, 0, (float)W, (float)H), &sf, &white);
+    g.DrawString(t2.c_str(), -1, &f2, RectF(28 * k + box.Width + 2 * k, 0, (float)W, (float)H), &sf, &dim);
+}
+
+static int BadgeWidth(float k, const std::string& keyName) {
+    // measured once per size with a throwaway bitmap
+    Bitmap b(1, 1);
+    Graphics g(&b);
+    FontFamily ff(L"Segoe UI Semibold");
+    Font f1(&ff, 9.5f * k, FontStyleRegular, UnitPoint), f2(&ff, 9.f * k, FontStyleRegular, UnitPoint);
+    RectF a, c;
+    g.MeasureString(util::Widen(lang::T("ANTI-AFK ON")).c_str(), -1, &f1, PointF(0, 0), &a);
+    g.MeasureString(util::Widen(std::string("·  ") + keyName + " " + lang::T("to stop")).c_str(), -1, &f2, PointF(0, 0), &c);
+    return (int)std::ceil(28 * k + a.Width + 2 * k + c.Width + 12 * k);
+}
+
+static LRESULT CALLBACK BadgeProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    return DefWindowProcW(h, m, w, l);
+}
+
+static void BadgeLoop() {
+    ULONG_PTR tok; GdiplusStartupInput gsi; GdiplusStartup(&tok, &gsi, nullptr);
+    WNDCLASSW wc{}; wc.lpfnWndProc = BadgeProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"NoirAfkBadge";
+    RegisterClassW(&wc);
+    HWND wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                               wc.lpszClassName, L"Noir Anti-AFK", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, wc.hInstance, nullptr);
+    bool shown = false;
+    while (g_run) {
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+        HWND t = g_target;
+        bool want = (State)g_state.load() == State::Running && t && IsWindow(t) && !IsIconic(t) && GetForegroundWindow() == t;
+        if (want) {
+            int keyIdx; { std::lock_guard lk(config::Mutex()); keyIdx = config::Get().afk.key; }
+            std::string keyName = hotkeys::AfkComboName(keyIdx);
+            float k = GetDpiForWindow(t) / 96.f; if (k <= 0) k = 1;
+            RECT area; GetClientRect(t, &area);
+            POINT tl{ area.left, area.top }, br{ area.right, area.bottom };
+            ClientToScreen(t, &tl); ClientToScreen(t, &br);
+            int W = BadgeWidth(k, keyName), H = (int)std::ceil(30 * k);
+            float pulse = 0.5f + 0.5f * std::sin(GetTickCount64() / 1000.f * 3.f);
+            HDC screen = GetDC(nullptr);
+            HDC mem = CreateCompatibleDC(screen);
+            BITMAPINFO bi{}; bi.bmiHeader = { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB };
+            void* bits = nullptr;
+            HBITMAP dib = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+            HGDIOBJ old = SelectObject(mem, dib);
+            { Bitmap bmp(W, H, W * 4, PixelFormat32bppPARGB, (BYTE*)bits); Graphics g(&bmp); PaintBadge(g, W, H, k, pulse, keyName); }
+            POINT dst{ (tl.x + br.x) / 2 - W / 2, tl.y + (LONG)(10 * k) }, src{ 0, 0 };
+            SIZE sz{ W, H };
+            BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+            UpdateLayeredWindow(wnd, screen, &dst, &sz, mem, &src, 0, &bf, ULW_ALPHA);
+            if (!shown) { SetWindowPos(wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW); shown = true; }
+            SelectObject(mem, old); DeleteObject(dib); DeleteDC(mem); ReleaseDC(nullptr, screen);
+        } else if (shown) { ShowWindow(wnd, SW_HIDE); shown = false; }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, shown ? 80 : 250, QS_ALLINPUT);
+    }
+    DestroyWindow(wnd);
+    GdiplusShutdown(tok);
+}
+
+void PreviewBadge(const std::wstring& png) {
+    ULONG_PTR tok; GdiplusStartupInput gsi; GdiplusStartup(&tok, &gsi, nullptr);
+    {
+        float k = 1.5f;
+        std::string keyName = hotkeys::AfkComboName(0);
+        int W = BadgeWidth(k, keyName), H = (int)std::ceil(30 * k);
+        Bitmap bmp(W + 40, H + 40, PixelFormat32bppARGB);
+        Graphics g(&bmp);
+        g.Clear(Color(255, 70, 90, 110));   // stand-in for a game behind it
+        Bitmap badge(W, H, PixelFormat32bppARGB);
+        { Graphics gb(&badge); PaintBadge(gb, W, H, k, 0.8f, keyName); }
+        g.DrawImage(&badge, 20, 20);
+        CLSID clsid{}; UINT n = 0, sz = 0; GetImageEncodersSize(&n, &sz);
+        std::string buf(sz, '\0'); auto* enc = (ImageCodecInfo*)buf.data(); GetImageEncoders(n, sz, enc);
+        for (UINT i = 0; i < n; ++i) if (wcscmp(enc[i].MimeType, L"image/png") == 0) clsid = enc[i].Clsid;
+        bmp.Save(png.c_str(), &clsid, nullptr);
+    }
+    GdiplusShutdown(tok);
+}
+
+// Keys go in as hardware scan codes (what a real keyboard sends), and a key-down is only ever sent
+// while the target Roblox window is the one in front (checked right before each one). Key-ups are
+// always sent so nothing stays held.
+static void Key(WORD vk, bool down) {
+    HWND t = g_target.load();
+    if (down && GetForegroundWindow() != t) return;
+    bool ext = vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN;
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = (WORD)MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (down ? 0 : KEYEVENTF_KEYUP);
+    SendInput(1, &in, sizeof in);
+}
+
+struct Held {
+    bool left = false, up = false, w = false, s = false;
+    void Set(WORD vk, bool& flag, bool want) { if (flag != want) { Key(vk, want); flag = want; } }
+    void ReleaseAll() { Set(VK_LEFT, left, false); Set(VK_UP, up, false); Set('W', w, false); Set('S', s, false); }
+};
+
+// Roblox only reads keys while its window has focus (posted key messages are ignored). So while
+// you're in another window, "keep it going" nudges it: bring the window up for about a second,
+// move, and hand focus straight back to whatever you were using. It never switches while you're
+// busy: it waits until nothing (keys, clicks, mouse moves) has happened for kQuietMs, however long
+// that takes, so it can't pull you out of a fight. If you grab the mouse mid-nudge it hands back at once.
+static std::atomic<uint64_t> g_nextNudge{ 0 };
+static std::atomic<bool> g_waitingQuiet{ false };   // a nudge is due, but you're busy
+static const uint64_t kQuietMs = 3000;
+
+static uint64_t IdleMs() {
+    LASTINPUTINFO li{ sizeof li };
+    return GetLastInputInfo(&li) ? GetTickCount() - li.dwTime : 0;
+}
+
+static bool WaitFront(HWND w, int ms) {
+    for (int i = 0; i < ms / 10; ++i) { if (GetForegroundWindow() == w) return true; Sleep(10); }
+    return GetForegroundWindow() == w;
+}
+
+static bool Nudge(const AfkCfg& cfg, Held& held) {
+    HWND t = g_target.load(), prev = GetForegroundWindow();
+    if (!t || !IsWindow(t)) return false;
+    if (IsIconic(t)) ShowWindow(t, SW_RESTORE);
+    SwitchToThisWindow(t, TRUE);
+    if (!WaitFront(t, 500)) { util::Log("anti-afk: nudge couldn't bring the window up"); return false; }
+    POINT p0{}; GetCursorPos(&p0);
+    bool grabbed = false;   // you moved the mouse: stop and hand back right away
+    auto wait = [&](DWORD ms) {
+        for (DWORD e = 0; e < ms && !grabbed; e += 10) {
+            POINT p{}; GetCursorPos(&p);
+            if (std::abs(p.x - p0.x) + std::abs(p.y - p0.y) > 3 || GetForegroundWindow() != t) grabbed = true;
+            else Sleep(10);
+        }
+    };
+    wait(150);   // let Roblox notice it has focus
+    if (cfg.mode == 0) {
+        if (!grabbed) { held.Set(VK_LEFT, held.left, true); held.Set(VK_UP, held.up, true); wait(900); }
+    } else {
+        DWORD hold = (DWORD)(std::clamp(cfg.holdSec, 0.05f, 2.f) * 1000);
+        if (!grabbed) { held.Set('W', held.w, true); wait(hold); held.Set('W', held.w, false); }
+        if (!grabbed) wait(80);
+        if (!grabbed) { held.Set('S', held.s, true); wait(hold); held.Set('S', held.s, false); }
+    }
+    held.ReleaseAll();
+    if (grabbed) util::Log("anti-afk: you moved the mouse, handing back early");
+    Sleep(40);
+    if (prev && prev != t && IsWindow(prev)) SwitchToThisWindow(prev, TRUE);   // straight back to what you were doing
+    util::Log("anti-afk: nudged");
+    return true;
+}
+
+static void Loop() {
+    Held held;
+    uint64_t phaseAt = 0, lastRepeat = 0;
+    int phase = 0;              // W+S: 0 W down, 1 wait, 2 S down, 3 wait
+    bool wasActive = false, wasOn = false;
+    while (g_run) {
+        AfkCfg cfg;
+        { std::lock_guard lk(config::Mutex()); cfg = config::Get().afk; }
+        HWND t = g_target;
+        if (g_on && (!cfg.enabled || !t || !IsWindow(t))) {   // feature turned off or the client closed
+            g_on = false;
+            util::Log("anti-afk: stopped (%s)", !cfg.enabled ? "turned off" : "window closed");
+        }
+        uint64_t now = GetTickCount64();
+        uint64_t every = (uint64_t)(std::clamp(cfg.nudgeMin, 1.f, 15.f) * 60000);
+        if (g_on && !wasOn) g_nextNudge = now + every;
+        wasOn = g_on;
+        const bool front = g_on && GetForegroundWindow() == t;
+        g_state = (int)(!g_on ? State::Off : front ? State::Running : cfg.background ? State::Background : State::Paused);
+        if (!front) {
+            held.ReleaseAll();
+            wasActive = false;
+            // you're elsewhere: nudge when it's due AND you've been still for kQuietMs. No deadline: if you
+            // keep playing it keeps waiting (checked again right before switching).
+            bool due = g_on && cfg.background && now >= g_nextNudge;
+            g_waitingQuiet = due && IdleMs() < kQuietMs;
+            if (due && IdleMs() >= kQuietMs)
+                g_nextNudge = GetTickCount64() + (Nudge(cfg, held) ? every : 30000);
+            Sleep(60);
+            continue;
+        }
+        g_waitingQuiet = false;
+        g_nextNudge = now + every;   // in the window, it runs continuously; the timer starts when you leave
+        if (!wasActive) { wasActive = true; phase = 0; phaseAt = now; lastRepeat = 0; }
+
+        if (cfg.mode == 0) {   // circle: Left + Up held; re-sent now and then like a held key's repeat
+            held.Set('W', held.w, false); held.Set('S', held.s, false);
+            held.Set(VK_LEFT, held.left, true); held.Set(VK_UP, held.up, true);
+            if (now - lastRepeat > 1000) { Key(VK_LEFT, true); Key(VK_UP, true); lastRepeat = now; }
+        } else {               // W, pause, S, pause
+            held.Set(VK_LEFT, held.left, false); held.Set(VK_UP, held.up, false);
+            uint64_t hold = (uint64_t)(std::clamp(cfg.holdSec, 0.05f, 10.f) * 1000);
+            uint64_t wait = (uint64_t)(std::clamp(cfg.intervalSec, 0.5f, 600.f) * 1000);
+            uint64_t len = (phase % 2 == 0) ? hold : wait;
+            held.Set('W', held.w, phase == 0);
+            held.Set('S', held.s, phase == 2);
+            if (now - phaseAt >= len) { phase = (phase + 1) % 4; phaseAt = now; }
+        }
+        Sleep(15);
+    }
+    held.ReleaseAll();
+}
+
+bool WaitingForQuiet() { return (State)g_state.load() == State::Background && g_waitingQuiet; }
+
+int SecondsToNudge() {
+    if ((State)g_state.load() != State::Background) return -1;
+    uint64_t n = g_nextNudge, now = GetTickCount64();
+    return n > now ? (int)((n - now) / 1000) : 0;
+}
+
+void Start() { if (g_run) return; g_run = true; g_thread = std::thread(Loop); g_badgeThread = std::thread(BadgeLoop); }
+void Stop() {
+    g_on = false; g_run = false;
+    if (g_thread.joinable()) g_thread.join();
+    if (g_badgeThread.joinable()) g_badgeThread.join();
+}
+
+void Begin(HWND w) {
+    g_target = w;
+    g_on = w != nullptr;
+    util::Log("anti-afk: started");
+}
+void End() { if (g_on) util::Log("anti-afk: stopped"); g_on = false; }
+State GetState() { return (State)g_state.load(); }
+HWND Target() { return g_on ? g_target.load() : nullptr; }
+
+}
