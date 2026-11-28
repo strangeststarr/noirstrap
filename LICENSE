@@ -1,0 +1,34 @@
+Noirstrap
+Copyright (c) 2026 strangeststarr. All rights reserved.
+
+This is not an open source licence. The source code is published so people can
+read it, check what the program does, and build it for themselves.
+
+You MAY:
+  - read and study the source code;
+  - build it and run your build on your own computers, for your own personal use;
+  - suggest changes through issues and pull requests on the official repository
+    (https://github.com/strangeststarr/noirstrap). By opening a pull request you
+    agree that the author may use your contribution in Noirstrap under these terms.
+
+You may NOT, without the author's written permission:
+  - publish, upload, share or distribute Noirstrap, its source code or any build
+    of it (changed or unchanged), anywhere other than the official repository;
+  - publish modified versions, or programs based on Noirstrap's code;
+  - sell Noirstrap or use it in anything you sell;
+  - remove or change this notice or the author's name.
+
+Forks: GitHub's Terms of Service let users view and fork public repositories on
+GitHub. A fork on GitHub is allowed only as that service requires and only to
+propose changes back to the official repository; it gives no other rights listed
+above, and builds made from a fork may not be distributed.
+
+Third-party code and fonts in this repository (third_party/, res/fonts/) belong to
+their own authors and keep their own licences, listed in THIRD_PARTY_NOTICES.md.
+This licence does not apply to them.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM THE SOFTWARE OR ITS USE.
+
+Noirstrap is not made by, affiliated with or endorsed by Roblox Corporation.

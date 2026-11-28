@@ -4,4 +4,6 @@ obj/
 *.user
 x64/
 *.aps
+Noirstrap/bin/
+Noirstrap/obj/
 Noirstrap/audit-mini.bmp
