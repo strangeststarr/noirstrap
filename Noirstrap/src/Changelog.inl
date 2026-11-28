@@ -6,6 +6,8 @@ struct Release { const char* ver; int y, m, d; const char* nameEn; const char* n
 
 static const ChangeLine kV252[] = {
     { 0, "New icon.", "Icono nuevo." },
+    { 0, "Option to hide Noirstrap once Roblox opens from it. Off by default, in Settings.", "Opción para ocultar Noirstrap cuando Roblox se abre desde él. Viene apagada, en Ajustes." },
+    { 2, "Fixed the filters panel opening as a big window when settings was minimized.", "Arreglado: el panel de filtros se abría en grande si los ajustes estaban minimizados." },
 };
 static const ChangeLine kV250[] = {
     { 0, "Speedrun timer in the corner of Roblox. Turn it on in Overlay.", "Cronómetro de speedrun en la esquina de Roblox. Se activa en Overlay." },
