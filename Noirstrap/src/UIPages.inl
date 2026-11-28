@@ -630,7 +630,7 @@ static void SpeedrunCard(Config& c) {
     ImGui::Dummy(ImVec2(0, 4 * S));
     Text(F.semi, C_TEXT, "Timer key");
     { const char* l[] = { "F1", "F4", "F5", "Home", "Alt + S" }; const int v[] = { 0, 1, 2, 3, 4 }; Segmented("srrun", &x.runKey, l, v, 5); }
-    Text(F.tiny, C_FAINT, "Press once to start, again to pause, again to reset. Starting also shows the timer. Roblox doesn't use these keys, and they only work while Roblox or Noirstrap is in front.");
+    Text(F.tiny, C_FAINT, "Press once to start, again to pause, again to reset. Only works while you're in Roblox or Noirstrap.");
     ImGui::Dummy(ImVec2(0, 4 * S));
     SliderRow("Size", &x.scale, 0.7f, 1.8f, "%.1fx", 130);
     SliderRowInt("Opacity", &x.opacity, 20, 100, "%d%%", 130, 320);

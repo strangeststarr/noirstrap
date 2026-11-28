@@ -308,5 +308,5 @@
     { "Anti-AFK, a stats panel, a crosshair, a speedrun timer and a music panel over Roblox. They're separate windows, so nothing touches the game itself.",
       "Anti-AFK, un panel de estadísticas, una mira, un cronómetro speedrun y un panel de música sobre Roblox. Son ventanas aparte, así que nada toca el juego." },
     { "Timer key", "Tecla del cronómetro" },
-    { "Press once to start, again to pause, again to reset. Starting also shows the timer. Roblox doesn't use these keys, and they only work while Roblox or Noirstrap is in front.",
-      "Púlsala una vez para iniciar, otra para pausar y otra para reiniciar. Al iniciarlo también se muestra. Roblox no usa estas teclas y solo funcionan con Roblox o Noirstrap delante." },
+    { "Press once to start, again to pause, again to reset. Only works while you're in Roblox or Noirstrap.",
+      "Púlsala una vez para iniciar, otra para pausar y otra para reiniciar. Solo funciona mientras estás en Roblox o Noirstrap." },
