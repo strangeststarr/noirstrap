@@ -12,7 +12,7 @@
 // and starts the new one. An older exe never overwrites a newer install.
 namespace setup {
 
-constexpr const char* kVersion = "2.5.1";
+constexpr const char* kVersion = "2.5.2";
 
 // The only official download. Empty until the GitHub page exists: the notice then says
 // "the official GitHub page" without a link.
@@ -55,6 +55,7 @@ std::string SelfHash();
 
 // Keeps the uninstall entry / Start menu shortcut current (cheap, runs on every start).
 void RefreshRegistration();
+void RefreshIcons();       // after an update: make Explorer redraw the exe's and shortcuts' icons
 
 // --uninstall: asks, then removes shortcuts, the uninstall entry, Roblox links, data and itself.
 int Uninstall(bool quiet);

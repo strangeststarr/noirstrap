@@ -851,6 +851,8 @@ static int RunUpdater(HINSTANCE hInst, const setup::UpdatePlan& plan, const std:
     DestroyWindow(app::g_hwnd);
     if (ok) {
         util::Log("update: done, starting %s", setup::kVersion);
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);   // shortcuts are rewritten through COM
+        setup::RefreshIcons();
         setup::LaunchInstalled(hidden ? args + L" --tray" : args);
         return 0;
     }

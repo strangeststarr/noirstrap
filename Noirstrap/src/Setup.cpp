@@ -54,6 +54,21 @@ static void WriteDword(const std::wstring& key, const wchar_t* name, DWORD v) {
     }
 }
 
+// After the exe is replaced, Explorer keeps showing the icon it cached for the old one (same
+// path). Tell it the exe and our shortcuts changed so the desktop, Start and taskbar redraw.
+void RefreshIcons() {
+    if (util::Sandboxed()) return;
+    fs::path exe = InstalledExe();
+    SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, exe.c_str(), nullptr);
+    std::error_code ec;
+    for (fs::path lnk : { util::DesktopDir() / L"Noirstrap.lnk", util::StartMenuDir() / L"Noirstrap.lnk" })
+        if (fs::exists(lnk, ec)) {
+            MakeShortcut(lnk, exe, L"Noirstrap - Roblox bootstrapper");   // rewritten, so its cached icon is dropped
+            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, lnk.c_str(), nullptr);
+        }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, nullptr, nullptr);
+}
+
 void RefreshRegistration() {
     if (!RunningInstalledCopy()) return;
     fs::path exe = InstalledExe();

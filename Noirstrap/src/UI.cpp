@@ -523,7 +523,7 @@ static void PageHeader(const char* title, const char* sub) {
 }
 
 // The app icon, drawn (so it can animate): black rounded tile, hairline border, and four tilted
-// Roblox-style blocks as white neon outlines (same proportions as res/app.ico, 896-unit tile).
+// Roblox-style blocks as white neon outlines (same proportions as res/app.ico).
 static void NeonBlock(ImDrawList* dl, ImVec2 c, float half, float rad, float cs, float sn) {
     const int seg = 6;
     static const float kx[4] = { 1, -1, -1, 1 }, ky[4] = { 1, 1, -1, -1 };   // corner order, going round
@@ -548,10 +548,10 @@ static void Logo(ImDrawList* dl, ImVec2 c, float size, float alpha, float glow) 
     dl->AddRectFilled(a, b, IM_COL32(0, 0, 0, (int)(255 * alpha)), r);
     dl->AddRect(a, b, IM_COL32(255, 255, 255, (int)(80 * alpha)), r, 0, std::max(1.f, size / 64.f));
 
-    const float u = size / 896.f;                       // icon units -> pixels
-    const float half = 125 * u, rad = 40 * u, off = 145 * u;
+    const float u = size / 984.f;                       // icon units -> pixels (res/app.ico's 984-unit tile)
+    const float half = 150 * u, rad = 50 * u, off = 171 * u;
     const float ang = 15 * IM_PI / 180.f, cs = std::cos(ang), sn = std::sin(ang);
-    const float core = std::max(1.3f, 17 * u);
+    const float core = std::max(1.3f, 20 * u);
     const float halo = Clamp01((size - 22.f) / 40.f);   // the neon glow only where there's room for it
     for (int q = 0; q < 4; ++q) {
         float ox = (q & 1 ? 1 : -1) * off, oy = (q & 2 ? 1 : -1) * off;
