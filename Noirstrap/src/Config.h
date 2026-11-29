@@ -71,6 +71,7 @@ struct AfkCfg {
     bool others = false;             // also keep the other Roblox clients awake (quick taps, focus comes back)
     float othersMin = 2.f;           // minutes between taps on the other clients
     float tapSec = 0.15f;            // how long W / S are held on the other clients
+    std::map<std::string, float> holds;   // per window ("1", "2"... as in Roblox #1, #2): W / S hold time
 };
 
 // Speedrun timer (Overlay page): a panel in the top-left of the Roblox window.

@@ -116,6 +116,15 @@ static void AfkCard(Config& c) {
     EndCard();
 }
 
+// Hold time per Roblox window ("Roblox #2" keeps its value between sessions, saved in settings).
+static void AfkHoldRow(Config& c, int index, bool main) {
+    std::string key = std::to_string(index);
+    auto it = c.afk.holds.find(key);
+    if (it == c.afk.holds.end()) it = c.afk.holds.emplace(key, main ? c.afk.holdSec : c.afk.tapSec).first;
+    std::string label = "Roblox #" + key;
+    SliderRow(label.c_str(), &it->second, 0.05f, 5.f, it->second < 1 ? "%.2f s" : "%.1f s", 110);
+}
+
 void DrawAfk() {
     ImGuiIO& io = ImGui::GetIO();
     RootBegin("##afk");
@@ -197,24 +206,39 @@ void DrawAfk() {
     Wrapped(C_DIM, c.afk.mode == 0 ? "Holds the Left and Up arrow keys, so your character walks in circles."
                                    : "Holds W, waits, holds S, waits, and repeats.");
     ImGui::PopFont();
+    // the main client (this one, or the one anti-AFK is running in) and the others, by "Roblox #N"
+    HWND mainWnd = afk::Target() ? afk::Target() : game;
+    int mainIdx = 0;
+    std::vector<int> otherIdx;
+    for (auto& r : sysmon::Get().roblox) {
+        if (!r.hwnd || !IsWindowVisible(r.hwnd)) continue;
+        if (r.hwnd == mainWnd) mainIdx = r.index; else otherIdx.push_back(r.index);
+    }
+    std::sort(otherIdx.begin(), otherIdx.end());
     if (c.afk.mode == 1) {
         ImGui::Dummy(ImVec2(0, 2 * S));
-        SliderRow("Hold", &c.afk.holdSec, 0.1f, 5.f, "%.1f s", 90);
-        SliderRow("Interval", &c.afk.intervalSec, 0.2f, 120.f, c.afk.intervalSec < 10 ? "%.1f s" : "%.0f s", 90);
+        Text(F.tiny, C_DIM, "HOLD W / S");
+        if (mainIdx) AfkHoldRow(c, mainIdx, true);
+        else SliderRow("Hold", &c.afk.holdSec, 0.05f, 5.f, c.afk.holdSec < 1 ? "%.2f s" : "%.1f s", 110);
+        SliderRow("Interval", &c.afk.intervalSec, 0.2f, 120.f, c.afk.intervalSec < 10 ? "%.1f s" : "%.0f s", 110);
     }
     ImGui::Dummy(ImVec2(0, 4 * S));
     ToggleRow("Keep it going while I use other apps", "Every few minutes it brings this window up for about a second, moves your character and puts you straight back. It never switches while you're busy: it waits until you've been still for 3 seconds, and hands back at once if you move the mouse.", &c.afk.background);
-    if (c.afk.background) SliderRow("Every", &c.afk.nudgeMin, 1.f, 15.f, "%.0f min", 90);
+    if (c.afk.background) SliderRow("Every", &c.afk.nudgeMin, 1.f, 15.f, "%.0f min", 110);
     {
         int n = 0;
         for (auto& r : sysmon::Get().roblox) if (r.hwnd && r.hwnd != game && IsWindowVisible(r.hwnd)) ++n;
         char d[200];
-        snprintf(d, sizeof d, T("Every few minutes your other Roblox windows (%d right now) each get a quick W / S tap, then you're back in this one. Only while you've been still for 3 seconds."), n);
+        snprintf(d, sizeof d, T("Every few minutes your other Roblox windows (%d right now) each get a quick tap, W or S taking turns, then you're back in this one. Only while you've been still for 3 seconds."), n);
         ToggleRow("Keep my other clients awake too", d, &c.afk.others);
     }
     if (c.afk.others) {
-        SliderRow("Tap every", &c.afk.othersMin, 0.5f, 15.f, c.afk.othersMin < 10 ? "%.1f min" : "%.0f min", 90);
-        SliderRow("Tap", &c.afk.tapSec, 0.05f, 1.f, "%.2f s", 90);
+        SliderRow("Tap every", &c.afk.othersMin, 0.5f, 15.f, c.afk.othersMin < 10 ? "%.1f min" : "%.0f min", 110);
+        if (otherIdx.empty()) Text(F.tiny, C_FAINT, "Open another Roblox window to set how long it's tapped.");
+        for (int i : otherIdx) AfkHoldRow(c, i, false);
+        ImGui::PushFont(F.tiny, F.tiny->LegacySize);
+        Wrapped(C_FAINT, "Each window goes the opposite way to its last press, so nobody drifts off. Saved per window number.");
+        ImGui::PopFont();
     }
 
     float bh = 48 * S, by = ImGui::GetWindowHeight() - bh - 58 * S;

@@ -10,6 +10,7 @@
 #include "Hotkeys.h"
 #include "SysMonitor.h"
 #include <vector>
+#include <map>
 #include "Lang.h"
 #include <objidl.h>
 namespace Gdiplus { using std::min; using std::max; }
@@ -192,6 +193,24 @@ static bool WaitFront(HWND w, int ms) {
     return GetForegroundWindow() == w;
 }
 
+// Each client remembers whether its last press was W or S, so whatever interrupts it (a nudge,
+// another client's turn, you looking away) the next press is the other one and the character
+// never walks the same way twice in a row.
+static std::map<HWND, bool> g_lastW;   // loop thread only
+
+static int WindowIndex(HWND w) {
+    for (auto& r : sysmon::Get().roblox) if (r.hwnd == w) return r.index;
+    return 0;
+}
+
+// Hold time for one window: what you set for "Roblox #N", else the main / other default.
+static DWORD HoldFor(const AfkCfg& cfg, HWND w, bool main) {
+    float s = main ? cfg.holdSec : cfg.tapSec;
+    auto it = cfg.holds.find(std::to_string(WindowIndex(w)));
+    if (it != cfg.holds.end()) s = it->second;
+    return (DWORD)(std::clamp(s, 0.05f, 10.f) * 1000);
+}
+
 static bool Nudge(const AfkCfg& cfg, Held& held) {
     HWND t = g_target.load(), prev = GetForegroundWindow();
     if (!t || !IsWindow(t)) return false;
@@ -211,10 +230,14 @@ static bool Nudge(const AfkCfg& cfg, Held& held) {
     if (cfg.mode == 0) {
         if (!grabbed) { held.Set(VK_LEFT, held.left, true); held.Set(VK_UP, held.up, true); wait(900); }
     } else {
-        DWORD hold = (DWORD)(std::clamp(cfg.holdSec, 0.05f, 2.f) * 1000);
-        if (!grabbed) { held.Set('W', held.w, true); wait(hold); held.Set('W', held.w, false); }
-        if (!grabbed) wait(80);
-        if (!grabbed) { held.Set('S', held.s, true); wait(hold); held.Set('S', held.s, false); }
+        // one press, the opposite of the last one
+        DWORD hold = std::min<DWORD>(HoldFor(cfg, t, true), 3000);
+        bool w = !g_lastW[t];
+        if (!grabbed) {
+            if (w) { held.Set('W', held.w, true); wait(hold); held.Set('W', held.w, false); }
+            else   { held.Set('S', held.s, true); wait(hold); held.Set('S', held.s, false); }
+            g_lastW[t] = w;
+        }
     }
     held.ReleaseAll();
     if (grabbed) util::Log("anti-afk: you moved the mouse, handing back early");
@@ -241,9 +264,9 @@ static void TapOthers(const AfkCfg& cfg, Held& held) {
     auto others = OtherClients(main);
     if (others.empty()) return;
     held.ReleaseAll();
-    DWORD hold = (DWORD)(std::clamp(cfg.tapSec, 0.05f, 2.f) * 1000);
     int done = 0;
     for (HWND o : others) {
+        DWORD hold = std::min<DWORD>(HoldFor(cfg, o, false), 3000);
         if (IsIconic(o)) ShowWindow(o, SW_RESTORE);
         SwitchToThisWindow(o, TRUE);
         if (!WaitFront(o, 500)) { util::Log("anti-afk: couldn't bring another client up"); continue; }
@@ -257,9 +280,10 @@ static void TapOthers(const AfkCfg& cfg, Held& held) {
             }
         };
         wait(150);
-        if (!grabbed) { KeyTo(o, 'W', true); wait(hold); } KeyTo(o, 'W', false);
-        if (!grabbed) wait(60);
-        if (!grabbed) { KeyTo(o, 'S', true); wait(hold); } KeyTo(o, 'S', false);
+        // one press, the opposite of this client's last one
+        WORD vk = g_lastW[o] ? 'S' : 'W';
+        if (!grabbed) { KeyTo(o, vk, true); wait(hold); g_lastW[o] = vk == 'W'; }
+        KeyTo(o, vk, false);
         ++done;
         if (grabbed) { util::Log("anti-afk: you moved the mouse, handing back early"); break; }
     }
@@ -309,7 +333,10 @@ static void Loop() {
         }
         g_waitingQuiet = false;
         g_nextNudge = now + every;   // in the window, it runs continuously; the timer starts when you leave
-        if (!wasActive) { wasActive = true; phase = 0; phaseAt = now; lastRepeat = 0; }
+        if (!wasActive) {   // (back) in the main client: carry on with the opposite of its last press
+            wasActive = true; phase = g_lastW[t] ? 2 : 0; phaseAt = now; lastRepeat = 0;
+            if (cfg.mode == 1) g_lastW[t] = phase == 0;
+        }
 
         if (cfg.mode == 0) {   // circle: Left + Up held; re-sent now and then like a held key's repeat
             held.Set('W', held.w, false); held.Set('S', held.s, false);
@@ -317,12 +344,16 @@ static void Loop() {
             if (now - lastRepeat > 1000) { Key(VK_LEFT, true); Key(VK_UP, true); lastRepeat = now; }
         } else {               // W, pause, S, pause
             held.Set(VK_LEFT, held.left, false); held.Set(VK_UP, held.up, false);
-            uint64_t hold = (uint64_t)(std::clamp(cfg.holdSec, 0.05f, 10.f) * 1000);
+            uint64_t hold = HoldFor(cfg, t, true);
             uint64_t wait = (uint64_t)(std::clamp(cfg.intervalSec, 0.2f, 600.f) * 1000);
             uint64_t len = (phase % 2 == 0) ? hold : wait;
             held.Set('W', held.w, phase == 0);
             held.Set('S', held.s, phase == 2);
-            if (now - phaseAt >= len) { phase = (phase + 1) % 4; phaseAt = now; }
+            if (now - phaseAt >= len) {
+                phase = (phase + 1) % 4; phaseAt = now;
+                if (phase == 0) g_lastW[t] = true;        // W goes down
+                else if (phase == 2) g_lastW[t] = false;  // S goes down
+            }
         }
         Sleep(15);
     }

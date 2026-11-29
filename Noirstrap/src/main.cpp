@@ -159,7 +159,7 @@ static SIZE BaseSize(Mode m) {
         case Mode::Update: return { 600, 380 };
         case Mode::Splash: return { 480, 190 };
         case Mode::Panel:  return { 440, 680 };
-        case Mode::Afk:    return { 420, 930 };
+        case Mode::Afk:    return { 420, 980 };
         case Mode::Music:  return { 760, config::Get().music && config::Get().musicLink ? 720 : 468 };
         default:           return { 1180, 800 };
     }
