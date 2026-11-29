@@ -211,6 +211,7 @@
     <ClCompile Include="src\Speedrun.cpp" />
     <ClCompile Include="src\Mods.cpp" />
     <ClCompile Include="src\Replay.cpp" />
+    <ClCompile Include="src\ClipEdit.cpp" />
     <ClCompile Include="src\AntiAfk.cpp" />
     <ClCompile Include="src\Theme.cpp" />
     <ClCompile Include="src\Backup.cpp" />

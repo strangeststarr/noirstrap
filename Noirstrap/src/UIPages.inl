@@ -657,7 +657,178 @@ static void SpeedrunCard(Config& c) {
 }
 
 // ------------------------------------------------------------------ Replay
+// ------------------------------------------------------------------ clip editor (Replay page)
+static double g_trimIn = 0, g_trimOut = -1;
+
+static std::string ClipTime(double s) {
+    s = std::max(0.0, s);
+    char b[32]; snprintf(b, sizeof b, "%d:%04.1f", (int)(s / 60), std::fmod(s, 60.0));
+    return b;
+}
+
+static void ClipEditorView() {
+    fs::path path = clipedit::Path();
+    // header: back + the clip's name
+    if (Button("Back to clips", ImVec2(0, 38 * S), Btn::Ghost)) { clipedit::Close(); clipedit::ClearExport(); return; }
+    ImGui::SameLine(0, 14 * S);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8 * S);
+    Text(F.semi, C_TEXT, "%s", util::Narrow(path.stem().wstring()).c_str());
+    ImGui::Dummy(ImVec2(0, 6 * S));
+
+    std::string err = clipedit::Error();
+    if (!err.empty()) {
+        BeginCard("ce-err");
+        Text(F.semi, C_TEXT, "%s", T(err.c_str()));
+        Text(F.body, C_DIM, "You can still open it in your own video player.");
+        if (Button("Open in video player", ImVec2(0, 40 * S), Btn::Ghost)) ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        EndCard();
+        return;
+    }
+
+    double dur = clipedit::Duration(), now = clipedit::Time();
+    if (dur > 0 && g_trimOut < 0) { g_trimIn = 0; g_trimOut = dur; }
+    double in = g_trimIn, out = g_trimOut > 0 ? g_trimOut : dur;
+    bool playing = clipedit::Playing();
+    // plays the selection on a loop
+    if (playing && dur > 0 && (now >= out - 0.02 || now < in - 0.25)) { clipedit::Seek(in); now = in; }
+
+    BeginCard("ce");
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float w = ImGui::GetContentRegionAvail().x;
+    int vw = 0, vh = 0;
+    ID3D11ShaderResourceView* srv = clipedit::Frame(vw, vh);
+    float boxH = std::min(w * 9.f / 16.f, 430 * S);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImVec2 q(p.x + w, p.y + boxH);
+    dl->AddRectFilled(p, q, A(IM_COL32(0, 0, 0, 255)), 12 * S);
+    if (srv && vw > 0 && vh > 0) {
+        float k = std::min(w / vw, boxH / vh);
+        float iw = vw * k, ih = vh * k;
+        ImVec2 i0(p.x + (w - iw) / 2, p.y + (boxH - ih) / 2);
+        dl->AddImageRounded((ImTextureID)(intptr_t)srv, i0, ImVec2(i0.x + iw, i0.y + ih), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 10 * S);
+    } else {
+        const char* l = T(dur > 0 ? "" : "Loading...");
+        ImVec2 ls = MeasureRaw(F.body, F.body->LegacySize, l);
+        TextAtRaw(dl, F.body, F.body->LegacySize, ImVec2(p.x + (w - ls.x) / 2, p.y + (boxH - ls.y) / 2), C_DIM, l);
+    }
+    ImGui::InvisibleButton("##video", ImVec2(w, boxH));
+    bool vHov = ImGui::IsItemHovered();
+    if (ImGui::IsItemClicked()) { if (playing) clipedit::Pause(); else { if (now < in || now >= out - 0.05) clipedit::Seek(in); clipedit::Play(); } }
+    if (!playing && dur > 0) {   // big play glyph while paused
+        ImVec2 cc(p.x + w / 2, p.y + boxH / 2);
+        float r = 30 * S;
+        dl->AddCircleFilled(cc, r, A(IM_COL32(0, 0, 0, vHov ? 170 : 130)), 40);
+        dl->AddTriangleFilled(ImVec2(cc.x - 9 * S, cc.y - 13 * S), ImVec2(cc.x - 9 * S, cc.y + 13 * S), ImVec2(cc.x + 14 * S, cc.y), A(C_WHITE));
+    }
+    if (vHov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    // timeline: the kept part bright, handles at each end, the playhead in white
+    ImGui::Dummy(ImVec2(0, 10 * S));
+    ImVec2 t0 = ImGui::GetCursorScreenPos();
+    float th = 46 * S, hw = 12 * S;
+    float x0 = t0.x + hw, x1 = t0.x + w - hw;
+    auto X = [&](double s) { return dur > 0 ? x0 + (float)(s / dur) * (x1 - x0) : x0; };
+    auto Tm = [&](float x) { return dur > 0 ? std::clamp((double)(x - x0) / (x1 - x0) * dur, 0.0, dur) : 0.0; };
+    dl->AddRectFilled(ImVec2(x0, t0.y + 8 * S), ImVec2(x1, t0.y + th - 8 * S), A(IM_COL32(255, 255, 255, 14)), 6 * S);
+    float a = X(in), b = X(out);
+    dl->AddRectFilled(ImVec2(a, t0.y + 8 * S), ImVec2(b, t0.y + th - 8 * S), A(IM_COL32(255, 255, 255, 40)), 6 * S);
+    dl->AddRect(ImVec2(a, t0.y + 4 * S), ImVec2(b, t0.y + th - 4 * S), A(C_WHITE), 6 * S, 0, 2 * S);
+    // track: click / drag to scrub
+    ImGui::SetCursorScreenPos(ImVec2(x0, t0.y));
+    ImGui::InvisibleButton("##track", ImVec2(std::max(1.f, x1 - x0), th));
+    if (ImGui::IsItemActive() && dur > 0) clipedit::Seek(Tm(ImGui::GetIO().MousePos.x));
+    // the two handles (drawn over the track, so they win the click)
+    auto handle = [&](const char* id, double& v, bool left) {
+        float x = X(v);
+        ImVec2 h0(left ? x - hw : x, t0.y), h1(left ? x : x + hw, t0.y + th);
+        ImGui::SetCursorScreenPos(h0);
+        ImGui::InvisibleButton(id, ImVec2(hw, th));
+        bool act = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
+        if (hov || act) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (act && dur > 0) {
+            double t = Tm(ImGui::GetIO().MousePos.x + (left ? hw / 2 : -hw / 2));
+            v = left ? std::min(t, g_trimOut - 0.5) : std::max(t, g_trimIn + 0.5);
+            v = std::clamp(v, 0.0, dur);
+            clipedit::Pause();
+            clipedit::Seek(v);
+        }
+        dl->AddRectFilled(h0, h1, A(act || hov ? C_WHITE : IM_COL32(230, 230, 230, 255)), 4 * S, left ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight);
+        float mx = (h0.x + h1.x) / 2;
+        dl->AddLine(ImVec2(mx, t0.y + th * 0.35f), ImVec2(mx, t0.y + th * 0.65f), A(IM_COL32(0, 0, 0, 200)), 1.5f * S);
+    };
+    if (dur > 0) { handle("##in", g_trimIn, true); handle("##out", g_trimOut, false); }
+    float px = X(now);
+    dl->AddLine(ImVec2(px, t0.y), ImVec2(px, t0.y + th), A(C_WHITE), 2 * S);
+    dl->AddCircleFilled(ImVec2(px, t0.y), 4 * S, A(C_WHITE), 12);
+    ImGui::SetCursorScreenPos(ImVec2(t0.x, t0.y + th + 10 * S));
+
+    // controls
+    if (Button(playing ? "Pause" : "Play", ImVec2(100 * S, 40 * S), Btn::Primary, dur > 0)) {
+        if (playing) clipedit::Pause();
+        else { if (now < in || now >= out - 0.05) clipedit::Seek(in); clipedit::Play(); }
+    }
+    ImGui::SameLine(0, 8 * S);
+    if (Button("Start here", ImVec2(0, 40 * S), Btn::Ghost, dur > 0 && now < g_trimOut - 0.5)) g_trimIn = now;
+    ImGui::SameLine(0, 8 * S);
+    if (Button("End here", ImVec2(0, 40 * S), Btn::Ghost, dur > 0 && now > g_trimIn + 0.5)) g_trimOut = now;
+    ImGui::SameLine(0, 8 * S);
+    if (Button("Keep all", ImVec2(0, 40 * S), Btn::Subtle, dur > 0 && (g_trimIn > 0 || g_trimOut < dur))) { g_trimIn = 0; g_trimOut = dur; }
+    ImGui::SameLine(0, 8 * S);
+    if (Button(clipedit::Muted() ? "Sound off" : "Sound on", ImVec2(0, 40 * S), Btn::Subtle, dur > 0)) clipedit::SetMuted(!clipedit::Muted());
+    ImGui::SameLine(0, 14 * S);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 10 * S);
+    {
+        std::string info = ClipTime(now) + " / " + ClipTime(dur) + "    " + T("Keeping") + " " + ClipTime(out - in);
+        Text(F.body, C_DIM, "%s", info.c_str());
+    }
+    EndCard();
+
+    // save
+    BeginCard("ce-save", "SAVE");
+    clipedit::ExportState ex = clipedit::GetExport();
+    if (ex.busy) {
+        Text(F.semi, C_TEXT, "Saving...");
+        ImVec2 bp = ImGui::GetCursorScreenPos();
+        float bw = ImGui::GetContentRegionAvail().x;
+        dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(bp, ImVec2(bp.x + bw, bp.y + 6 * S), A(IM_COL32(255, 255, 255, 20)), 3 * S);
+        dl->AddRectFilled(bp, ImVec2(bp.x + bw * std::clamp(ex.progress, 0.02f, 1.f), bp.y + 6 * S), A(C_WHITE), 3 * S);
+        ImGui::Dummy(ImVec2(bw, 10 * S));
+    } else {
+        Text(F.body, C_DIM, "Saves the part you kept as a new clip. The original stays as it is.");
+        ImGui::Dummy(ImVec2(0, 2 * S));
+        if (Button("Save clip", ImVec2(0, 42 * S), Btn::Primary, dur > 0)) { clipedit::Pause(); clipedit::Export(in, out, false); }
+        ImGui::SameLine(0, 8 * S);
+        if (Button("Save for Discord", ImVec2(0, 42 * S), Btn::Ghost, dur > 0)) { clipedit::Pause(); clipedit::Export(in, out, true); }
+        Text(F.tiny, C_FAINT, "For Discord: made small enough to send without Nitro (under 10 MB). Long clips get a smaller picture.");
+        if (!ex.error.empty()) Text(F.body, C_TEXT, "%s", T(ex.error.c_str()));
+        if (!ex.out.empty()) {
+            ImGui::Dummy(ImVec2(0, 4 * S));
+            std::error_code ec;
+            std::string done = std::string(T("Saved")) + ": " + util::Narrow(ex.out.filename().wstring()) + "  ·  " + util::FormatBytes(fs::file_size(ex.out, ec));
+            Text(F.semi, C_TEXT, "%s", done.c_str());
+            if (Button("Copy to paste in Discord", ImVec2(0, 40 * S), Btn::Primary)) {
+                if (clipedit::CopyToClipboard(ex.out)) Toast("Copied. Press Ctrl + V in Discord to send it.");
+                else Toast("Couldn't copy it");
+            }
+            ImGui::SameLine(0, 8 * S);
+            if (Button("Show in folder", ImVec2(0, 40 * S), Btn::Ghost)) {
+                std::wstring arg = L"/select,\"" + ex.out.wstring() + L"\"";
+                ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+            }
+            ImGui::SameLine(0, 8 * S);
+            if (Button("Edit the new clip", ImVec2(0, 40 * S), Btn::Ghost)) { fs::path np = ex.out; clipedit::ClearExport(); g_trimOut = -1; clipedit::Open(np); }
+        }
+    }
+    EndCard();
+}
+
 static void PageReplay(Config& c) {
+    if (clipedit::IsOpen()) {
+        PageHeader("Edit clip", "Drag the white handles to keep only the part you want, then save it.");
+        ClipEditorView();
+        return;
+    }
     PageHeader("Replay", "Instant replay: Noirstrap keeps the last moments of your game in memory and saves them as a video when you press the key.");
     ReplayCfg& r = c.replay;
 
@@ -734,7 +905,7 @@ static void PageReplay(Config& c) {
         auto btn = [&](const char* l, float bw, Btn k) { bw = BtnW(l, bw); bx -= bw; ImGui::SetCursorScreenPos(ImVec2(bx, p.y + 6 * S)); bool rr = Button(l, ImVec2(bw, 36 * S), k); bx -= 6 * S; return rr; };
         if (btn("Delete", 76 * S, Btn::Ghost)) { RecycleFile(cl.path); clipsAt = -10; Toast("Moved to the Recycle Bin"); }
         if (btn("Show", 70 * S, Btn::Ghost)) { std::wstring a = L"/select,\"" + cl.path.wstring() + L"\""; ShellExecuteW(nullptr, L"open", L"explorer.exe", a.c_str(), nullptr, SW_SHOWNORMAL); }
-        if (btn("Play", 70 * S, Btn::Primary)) ShellExecuteW(nullptr, L"open", cl.path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (btn("Edit", 70 * S, Btn::Primary)) { g_trimOut = -1; clipedit::ClearExport(); clipedit::Open(cl.path); }
         ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + 6 * S));
         ImGui::Dummy(ImVec2(0, 0));
         ImGui::PopID();

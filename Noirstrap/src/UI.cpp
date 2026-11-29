@@ -8,6 +8,7 @@
 #include "Protocol.h"
 #include "Tweaks.h"
 #include "Filters.h"
+#include "ClipEdit.h"
 #include "Discord.h"
 #include "Media.h"
 #include "BrowserLink.h"
@@ -1421,6 +1422,7 @@ void Draw() {
         case kSettings: PageSettings(c); break;
     }
     if (g_page != kFilters) filters::SetPreview(false);
+    if (g_page != kReplay && clipedit::IsOpen()) clipedit::Close();
     ImGui::Dummy(ImVec2(0, 28 * S));
     ImGui::EndChild();
 

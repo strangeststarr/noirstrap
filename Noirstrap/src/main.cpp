@@ -8,6 +8,7 @@
 #include "SysMonitor.h"
 #include "Overlay.h"
 #include "Filters.h"
+#include "ClipEdit.h"
 #include "Discord.h"
 #include "Media.h"
 #include "BrowserLink.h"
@@ -94,8 +95,12 @@ static bool CreateDevice(HWND h) {
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     D3D_FEATURE_LEVEL fl;
     const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0 };
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2, D3D11_SDK_VERSION,
-                                               &sd, &g_swap, &g_dev, &fl, &g_ctx);
+    // video support: the clip editor plays clips through this device
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                                               levels, 2, D3D11_SDK_VERSION, &sd, &g_swap, &g_dev, &fl, &g_ctx);
+    if (FAILED(hr))
+        hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2, D3D11_SDK_VERSION,
+                                           &sd, &g_swap, &g_dev, &fl, &g_ctx);
     if (hr == DXGI_ERROR_UNSUPPORTED)
         hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2, D3D11_SDK_VERSION,
                                            &sd, &g_swap, &g_dev, &fl, &g_ctx);
@@ -917,7 +922,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     std::string modsCur, modsFont;
     bool mediaDump = false, musicPreview = false;
     std::wstring miniPreview; bool miniDrawer = false, langAudit = false;
-    std::wstring shotPath; float shotAt = 0; bool forceEs = false; std::string testTheme, testMotion; std::string fakeNick; bool fakeSetup = false; int shotPage = -1;
+    std::wstring shotPath; float shotAt = 0; bool forceEs = false; std::string testTheme, testMotion; std::string fakeNick; bool fakeSetup = false; int shotPage = -1; std::wstring testClip;
     bool trayStart = false, forceNews = false, updIgnoreRoblox = false; std::wstring updShots; int updFakeWait = 0;
     bool fakeLaunch = false; float fakeReadyAt = -1; std::wstring morphShots; DWORD afterPid = 0; bool afkShot = false; std::string palQuery; bool palShot = false; int setupStep = -1; std::wstring extrasTest;
     for (int i = 1; i < argc; ++i) {
@@ -954,6 +959,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         if (wcscmp(argv[i], L"--update-fake-wait") == 0 && i + 1 < argc) updFakeWait = _wtoi(argv[i + 1]);   // test: act as if Roblox is open for N ms
         if (wcscmp(argv[i], L"--fake-setup") == 0 && i + 1 < argc) { fakeSetup = true; fakeNick = util::Narrow(argv[i + 1]); }
         if (wcscmp(argv[i], L"--page") == 0 && i + 1 < argc) shotPage = _wtoi(argv[i + 1]);
+        if (wcscmp(argv[i], L"--clip") == 0 && i + 1 < argc) testClip = argv[i + 1];   // test: open the clip editor on this clip
+        if (wcscmp(argv[i], L"--clip-export") == 0 && i + 4 < argc) {   // test: trim export, waited for
+            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            clipedit::TestExport(argv[i + 1], _wtof(argv[i + 2]), _wtof(argv[i + 3]), _wtoi(argv[i + 4]) != 0);
+            return 0;
+        }
         if (wcscmp(argv[i], L"--scroll") == 0 && i + 1 < argc) ui::TestSetScroll((float)_wtof(argv[i + 1]));
         if (wcscmp(argv[i], L"--lang-audit") == 0) { langAudit = true; musicPreview = true; miniPreview = L"audit-mini.bmp"; miniDrawer = true; }
         if (wcscmp(argv[i], L"--pretend-no-webview2") == 0) installer::PretendWebView2Missing(true);
@@ -1172,6 +1183,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     }
 
     if (shotPage >= 0) ui::TestSetPage(shotPage);
+    if (!testClip.empty()) clipedit::Open(testClip);
     if (fakeLaunch) g_startLaunching = true;
     if (afkShot) { g_mode = Mode::Afk; PlaceCentered(); ui::ResetAnim(); }
     if (palShot) ui::TestOpenPalette(palQuery);
@@ -1259,6 +1271,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
         StepMorph();
         bool visible = IsWindowVisible(app::g_hwnd) && !IsIconic(app::g_hwnd);
+        if ((!visible || g_mode != Mode::Full) && clipedit::Playing()) clipedit::Pause();   // no sound from a clip nobody can see
         if (langAudit) {   // test: walk every screen in Spanish, offscreen, logging untranslated text
             static int frame = 0;
             const Mode seq[] = { Mode::Setup, Mode::Setup, Mode::Setup, Mode::Start, Mode::Splash, Mode::Full, Mode::Full, Mode::Full,
