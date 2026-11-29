@@ -733,20 +733,20 @@ static void ClipEditorView() {
     float a = X(in), b = X(out);
     dl->AddRectFilled(ImVec2(a, t0.y + 8 * S), ImVec2(b, t0.y + th - 8 * S), A(IM_COL32(255, 255, 255, 40)), 6 * S);
     dl->AddRect(ImVec2(a, t0.y + 4 * S), ImVec2(b, t0.y + th - 4 * S), A(C_WHITE), 6 * S, 0, 2 * S);
-    // track: click / drag to scrub
-    ImGui::SetCursorScreenPos(ImVec2(x0, t0.y));
-    ImGui::InvisibleButton("##track", ImVec2(std::max(1.f, x1 - x0), th));
-    if (ImGui::IsItemActive() && dur > 0) clipedit::Seek(Tm(ImGui::GetIO().MousePos.x));
-    // the two handles (drawn over the track, so they win the click)
+    // the two handles first: where they overlap the track, the item added first gets the mouse
+    static float grabDx = 0;
     auto handle = [&](const char* id, double& v, bool left) {
         float x = X(v);
         ImVec2 h0(left ? x - hw : x, t0.y), h1(left ? x : x + hw, t0.y + th);
-        ImGui::SetCursorScreenPos(h0);
-        ImGui::InvisibleButton(id, ImVec2(hw, th));
+        // the grab area is wider than the drawn handle, reaching a little into the clip
+        float g0 = left ? x - hw - 4 * S : x - 8 * S, gw = hw + 12 * S;
+        ImGui::SetCursorScreenPos(ImVec2(g0, t0.y));
+        ImGui::InvisibleButton(id, ImVec2(gw, th));
         bool act = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
+        if (ImGui::IsItemActivated()) grabDx = ImGui::GetIO().MousePos.x - x;   // no jump on grab
         if (hov || act) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
         if (act && dur > 0) {
-            double t = Tm(ImGui::GetIO().MousePos.x + (left ? hw / 2 : -hw / 2));
+            double t = Tm(ImGui::GetIO().MousePos.x - grabDx);
             v = left ? std::min(t, g_trimOut - 0.5) : std::max(t, g_trimIn + 0.5);
             v = std::clamp(v, 0.0, dur);
             clipedit::Pause();
@@ -757,6 +757,10 @@ static void ClipEditorView() {
         dl->AddLine(ImVec2(mx, t0.y + th * 0.35f), ImVec2(mx, t0.y + th * 0.65f), A(IM_COL32(0, 0, 0, 200)), 1.5f * S);
     };
     if (dur > 0) { handle("##in", g_trimIn, true); handle("##out", g_trimOut, false); }
+    // then the track: click / drag anywhere else on it to scrub
+    ImGui::SetCursorScreenPos(ImVec2(x0, t0.y));
+    ImGui::InvisibleButton("##track", ImVec2(std::max(1.f, x1 - x0), th));
+    if (ImGui::IsItemActive() && dur > 0) clipedit::Seek(Tm(ImGui::GetIO().MousePos.x));
     float px = X(now);
     dl->AddLine(ImVec2(px, t0.y), ImVec2(px, t0.y + th), A(C_WHITE), 2 * S);
     dl->AddCircleFilled(ImVec2(px, t0.y), 4 * S, A(C_WHITE), 12);
