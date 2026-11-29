@@ -230,10 +230,12 @@ static bool Nudge(const AfkCfg& cfg, Held& held) {
     if (cfg.mode == 0) {
         if (!grabbed) { held.Set(VK_LEFT, held.left, true); held.Set(VK_UP, held.up, true); wait(900); }
     } else {
-        // one press, the opposite of the last one
+        // both directions, starting with the opposite of the last press, so it ends where it started
         DWORD hold = std::min<DWORD>(HoldFor(cfg, t, true), 3000);
-        bool w = !g_lastW[t];
-        if (!grabbed) {
+        for (int i = 0; i < 2 && !grabbed; ++i) {
+            bool w = !g_lastW[t];
+            if (i) wait(80);
+            if (grabbed) break;
             if (w) { held.Set('W', held.w, true); wait(hold); held.Set('W', held.w, false); }
             else   { held.Set('S', held.s, true); wait(hold); held.Set('S', held.s, false); }
             g_lastW[t] = w;
@@ -280,10 +282,14 @@ static void TapOthers(const AfkCfg& cfg, Held& held) {
             }
         };
         wait(150);
-        // one press, the opposite of this client's last one
-        WORD vk = g_lastW[o] ? 'S' : 'W';
-        if (!grabbed) { KeyTo(o, vk, true); wait(hold); g_lastW[o] = vk == 'W'; }
-        KeyTo(o, vk, false);
+        // both directions in one visit, so the character ends where it started. It starts with the
+        // opposite of its last press (only matters if a visit was ever cut short).
+        WORD first = g_lastW[o] ? 'S' : 'W', second = first == 'W' ? 'S' : 'W';
+        if (!grabbed) { KeyTo(o, first, true); wait(hold); g_lastW[o] = first == 'W'; }
+        KeyTo(o, first, false);
+        if (!grabbed) wait(80);
+        if (!grabbed) { KeyTo(o, second, true); wait(hold); g_lastW[o] = second == 'W'; }
+        KeyTo(o, second, false);
         ++done;
         if (grabbed) { util::Log("anti-afk: you moved the mouse, handing back early"); break; }
     }
@@ -313,7 +319,9 @@ static void Loop() {
         wasOn = g_on;
         uint64_t idle = IdleMs();   // polled every loop, so your own input is told apart from ours
         // the other clients get their tap when it's due and you've been still (asleep, AFK)
-        if (g_on && cfg.others && now >= g_nextOthers) {
+        // never cut the main client's W or S short: wait for the gap between its presses
+        bool midHold = g_on && wasActive && cfg.mode == 1 && (phase == 0 || phase == 2) && GetForegroundWindow() == t;
+        if (g_on && cfg.others && now >= g_nextOthers && !midHold) {
             if (OtherClients(t).empty()) g_nextOthers = now + 10000;
             else if (idle >= kQuietMs) { TapOthers(cfg, held); g_nextOthers = GetTickCount64() + everyOther; wasActive = false; continue; }
         }

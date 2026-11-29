@@ -229,7 +229,7 @@ void DrawAfk() {
         int n = 0;
         for (auto& r : sysmon::Get().roblox) if (r.hwnd && r.hwnd != game && IsWindowVisible(r.hwnd)) ++n;
         char d[200];
-        snprintf(d, sizeof d, T("Every few minutes your other Roblox windows (%d right now) each get a quick tap, W or S taking turns, then you're back in this one. Only while you've been still for 3 seconds."), n);
+        snprintf(d, sizeof d, T("Every few minutes your other Roblox windows (%d right now) each get a quick W then S, then you're back in this one, always between two of its presses. Only while you've been still for 3 seconds."), n);
         ToggleRow("Keep my other clients awake too", d, &c.afk.others);
     }
     if (c.afk.others) {
@@ -237,7 +237,7 @@ void DrawAfk() {
         if (otherIdx.empty()) Text(F.tiny, C_FAINT, "Open another Roblox window to set how long it's tapped.");
         for (int i : otherIdx) AfkHoldRow(c, i, false);
         ImGui::PushFont(F.tiny, F.tiny->LegacySize);
-        Wrapped(C_FAINT, "Each window goes the opposite way to its last press, so nobody drifts off. Saved per window number.");
+        Wrapped(C_FAINT, "Every visit goes forward and back, so nobody drifts off. Saved per window number.");
         ImGui::PopFont();
     }
 

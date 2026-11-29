@@ -354,9 +354,9 @@
     { "The clip has no video", "El clip no tiene vídeo" },
     // ---- anti-afk: other clients
     { "Keep my other clients awake too", "Mantener despiertos también mis otros clientes" },
-    { "Every few minutes your other Roblox windows (%d right now) each get a quick tap, W or S taking turns, then you're back in this one. Only while you've been still for 3 seconds.",
-      "Cada pocos minutos, tus otras ventanas de Roblox (%d ahora) reciben un toque rápido, W o S por turnos, y luego vuelves a esta. Solo si llevas 3 segundos sin tocar nada." },
+    { "Every few minutes your other Roblox windows (%d right now) each get a quick W then S, then you're back in this one, always between two of its presses. Only while you've been still for 3 seconds.",
+      "Cada pocos minutos, tus otras ventanas de Roblox (%d ahora) reciben un toque rápido de W y luego S, y vuelves a esta, siempre entre dos de sus pulsaciones. Solo si llevas 3 segundos sin tocar nada." },
     { "Tap every", "Toque cada" }, { "Tap", "Toque" },
     { "HOLD W / S", "MANTENER W / S" }, { "Hold", "Mantener" },
     { "Open another Roblox window to set how long it's tapped.", "Abre otra ventana de Roblox para elegir cuánto dura su toque." },
-    { "Each window goes the opposite way to its last press, so nobody drifts off. Saved per window number.", "Cada ventana va al lado contrario de su última pulsación, así nadie se desplaza. Se guarda por número de ventana." },
+    { "Every visit goes forward and back, so nobody drifts off. Saved per window number.", "Cada visita va adelante y atrás, así nadie se desplaza. Se guarda por número de ventana." },
