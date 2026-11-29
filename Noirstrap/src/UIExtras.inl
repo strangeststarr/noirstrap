@@ -330,8 +330,8 @@ static std::vector<PalItem> PaletteItems() {
     v.push_back({ T("Arrange windows: main + side"), T("Action"), "tile layout", [] { Toast(sysmon::Arrange(2) ? "Windows arranged" : "No Roblox windows to arrange"); } });
     v.push_back({ T("Show / hide the overlay"), T("Action"), "stats fps cpu gpu", [] { overlay::Toggle(); } });
     v.push_back({ T("Show / hide the crosshair"), T("Action"), "aim", [] { crosshair::Toggle(); } });
-    v.push_back({ T("Start / pause the speedrun timer"), T("Action"), "speedrun stopwatch clock", [] { speedrun::StartPause(); } });
-    v.push_back({ T("Reset the speedrun timer"), T("Action"), "speedrun stopwatch clock", [] { speedrun::Reset(); } });
+    v.push_back({ T("Start / pause the stopwatch or timer"), T("Action"), "speedrun stopwatch timer countdown clock", [] { speedrun::StartPause(); } });
+    v.push_back({ T("Reset the stopwatch or timer"), T("Action"), "speedrun stopwatch timer countdown clock", [] { speedrun::Reset(); } });
     v.push_back({ T("Screen filters on / off"), T("Action"), "gamma brightness", [] {
         std::lock_guard lk(config::Mutex()); config::Get().filtersEnabled = !config::Get().filtersEnabled; Dirty(); } });
     v.push_back({ T("Check for a Roblox update"), T("Action"), "version", [] { launcher::QueueUpdateCheck(); Toast("Checking for a new Roblox release"); } });
@@ -343,7 +343,7 @@ static std::vector<PalItem> PaletteItems() {
     struct S2 { const char* label; int page; const char* keys; };
     const S2 settings[] = {
         { "Multi-instance", kInstances, "accounts alts" }, { "Unlock FPS", kPerformance, "framerate cap" }, { "Graphics quality", kPerformance, "renderer textures" },
-        { "Screen filters", kFilters, "gamma" }, { "Performance overlay", kOverlay, "stats" }, { "Crosshair", kOverlay, "aim" }, { "Speedrun timer", kOverlay, "stopwatch clock milliseconds" },
+        { "Screen filters", kFilters, "gamma" }, { "Performance overlay", kOverlay, "stats" }, { "Crosshair", kOverlay, "aim" }, { "Stopwatch and timer", kOverlay, "speedrun stopwatch countdown clock milliseconds" },
         { "Music panel", kOverlay, "spotify youtube" }, { "Instant replay", kReplay, "clips record" }, { "Cursor", kMods, "mouse" },
         { "Font", kMods, "text" }, { "Auto-reconnect", kGames, "rejoin disconnect" }, { "Server card", kGames, "region" },
         { "Crash card", kGames, "crashed" }, { "Game history", kGames, "played favorites" }, { "Nickname", kSettings, "name" },

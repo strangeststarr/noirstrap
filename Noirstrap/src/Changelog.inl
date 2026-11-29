@@ -6,7 +6,8 @@ struct Release { const char* ver; int y, m, d; const char* nameEn; const char* n
 
 static const ChangeLine kV253[] = {
     { 0, "Alt + R rejoins the server you're on. You keep playing until the new client is ready.", "Alt + R te devuelve al servidor en el que estás. Sigues jugando hasta que el nuevo cliente está listo." },
-    { 0, "The timer can count down now. Set the length, hide it, and it pops back up when time's up.", "El cronómetro ahora puede hacer cuenta atrás. Elige la duración, ocúltalo y vuelve a aparecer cuando se acaba el tiempo." },
+    { 0, "The stopwatch can count down now. Hide it and it pops back up when time's up.", "El cronómetro ahora puede hacer cuenta atrás. Ocúltalo y vuelve a aparecer cuando se acaba el tiempo." },
+    { 0, "In game, click its title to switch between stopwatch and timer, and SET to change the length.", "En el juego, haz clic en su título para cambiar entre cronómetro y cuenta atrás, y en SET para cambiar la duración." },
     { 0, "Edit your replays in the app: watch them, cut them down, and save a copy small enough for Discord.", "Edita tus repeticiones en la app: míralas, recórtalas y guarda una copia lo bastante pequeña para Discord." },
     { 1, "The replay key option that used Alt + R is now Alt + V.", "La opción de tecla de repetición que usaba Alt + R ahora es Alt + V." },
 };
@@ -16,7 +17,7 @@ static const ChangeLine kV252[] = {
     { 2, "Fixed the filters panel opening as a big window when settings was minimized.", "Arreglado: el panel de filtros se abría en grande si los ajustes estaban minimizados." },
 };
 static const ChangeLine kV250[] = {
-    { 0, "Speedrun timer in the corner of Roblox. Turn it on in Overlay.", "Cronómetro de speedrun en la esquina de Roblox. Se activa en Overlay." },
+    { 0, "Stopwatch in the corner of Roblox. Turn it on in Overlay.", "Cronómetro en la esquina de Roblox. Se activa en Overlay." },
     { 0, "F1 starts it, pauses it and resets it. Alt + T hides it.", "F1 lo inicia, lo pausa y lo reinicia. Alt + T lo oculta." },
 };
 static const ChangeLine kV240[] = {

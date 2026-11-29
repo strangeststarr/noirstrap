@@ -583,12 +583,12 @@ static void CrosshairCard(Config& c) {
     EndCard();
 }
 
-// ------------------------------------------------------------------ speedrun timer (Overlay page)
+// ------------------------------------------------------------------ stopwatch / timer (Overlay page)
 static void SpeedrunCard(Config& c) {
     BeginCard("speedrun", "TIMER");
     SpeedrunCfg& x = c.speedrun;
     char desc[256];
-    snprintf(desc, sizeof desc, T("A stopwatch to the millisecond or a countdown, in the top-left of the Roblox window. %s shows or hides it in game. Clicks go straight through it."), speedrun::ShowKeyName(x.key));
+    snprintf(desc, sizeof desc, T("A stopwatch to the millisecond or a countdown, in the top-left of the Roblox window. %s shows or hides it in game, and you can click its title to switch between the two."), speedrun::ShowKeyName(x.key));
     ToggleRow("Timer overlay", desc, &x.enabled);
     ImGui::Dummy(ImVec2(0, 2 * S));
     {

@@ -20,7 +20,7 @@
 ## Why Noirstrap
 
 Most bootstrappers launch Roblox and stop there. Noirstrap launches it, then stays useful while you play.
-It runs several accounts at once, unlocks your frame rate, puts your stats, a crosshair and a speedrun timer
+It runs several accounts at once, unlocks your frame rate, puts your stats, a crosshair and a stopwatch
 over the game, fixes dark games with one key, and saves the last 30 seconds when something good happens.
 All of it lives in one app, and none of it touches the game itself: no injection, no hooks, just separate windows drawn on top.
 
@@ -45,7 +45,7 @@ That's the whole look of the app, so it got a French name to match.
 
 **In game**
 - Stats overlay: CPU, GPU, RAM, temperatures and a usage graph
-- Crosshair, speedrun timer (F1 to start, pause and reset) and a music panel
+- Crosshair, a stopwatch or countdown timer (F1 to start, pause and reset) and a music panel
 - Screen filters like NVIDIA's, switched live with Alt + X
 - Instant replays and anti-AFK
 

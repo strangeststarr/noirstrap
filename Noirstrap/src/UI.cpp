@@ -977,7 +977,7 @@ static void OverlayPreview(const Config& c, const sysmon::Snapshot& s) {
 }
 
 static void PageOverlay(Config& c, const sysmon::Snapshot& s) {
-    PageHeader("Overlay", "Anti-AFK, a stats panel, a crosshair, a speedrun timer and a music panel over Roblox. They're separate windows, so nothing touches the game itself.");
+    PageHeader("Overlay", "Anti-AFK, a stats panel, a crosshair, a stopwatch and timer, and a music panel over Roblox. They're separate windows, so nothing touches the game itself.");
     AfkCard(c);   // first on the page, so it's hard to miss
 
     BeginCard("ov");
