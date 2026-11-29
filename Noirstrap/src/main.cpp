@@ -605,6 +605,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         else if (wp == hotkeys::kCrosshair) crosshair::Toggle();
         else if (wp == hotkeys::kTimerShow) speedrun::ToggleShown();
         else if (wp == hotkeys::kTimerCycle) speedrun::Cycle();
+        else if (wp == hotkeys::kRejoin) games::RejoinNow();
         else if (wp == hotkeys::kAfkPanel) {   // anti-AFK: stops it when it's running, else opens / closes the panel
             if (afk::Target() && g_mode != Mode::Afk) {
                 afk::End();

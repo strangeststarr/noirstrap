@@ -470,6 +470,61 @@ static void OnCrash(const Client& c, const Config& cfg) {
     card::Show(s);
 }
 
+// Alt+R: rejoin the server you were on. With a client in front, that client is closed and
+// sent back to its own server; otherwise the last server in your history opens.
+void RejoinNow() {
+    static std::atomic<int64_t> last{0};
+    int64_t now = Now();
+    if (now - last < 4) return;   // one at a time: a held / double press doesn't launch twice
+    last = now;
+
+    HWND fg = GetForegroundWindow();
+    DWORD fgPid = 0; GetWindowThreadProcessId(fg, &fgPid);
+    Client c;
+    bool focused = false;
+    for (auto& r : sysmon::Get().roblox) if (r.pid == fgPid) focused = true;
+    if (focused && (!ClientFor(fgPid, c) || !c.placeId)) {
+        card::Spec s; s.kind = card::kInfo; s.title = lang::T("Not in a game yet"); s.seconds = 2; s.anchor = fg;
+        card::Show(s);
+        return;
+    }
+    uint64_t place = 0, universe = 0; std::string job;
+    if (focused) { place = c.placeId; universe = c.universeId; job = c.jobId; }
+    else {
+        auto h = History();
+        if (h.empty() || !h[0].placeId) {
+            card::Spec s; s.kind = card::kInfo; s.title = lang::T("No server to rejoin yet"); s.seconds = 3;
+            card::Show(s);
+            return;
+        }
+        place = h[0].placeId; universe = h[0].universeId; job = h[0].lastJob;
+    }
+    Info gi;
+    { std::lock_guard lk(g_mx); gi = g_info[universe]; }
+    card::Spec s;
+    s.kind = card::kInfo;
+    s.title = lang::T("Rejoining");
+    s.body = gi.name;
+    s.iconUrl = gi.icon;
+    s.seconds = 3;
+    if (focused) s.anchor = fg;
+    card::Show(s);
+    util::Log("rejoin key: %s place %llu", focused ? "focused client" : "last server", place);
+    DWORD pid = focused ? fgPid : 0;
+    std::thread([pid, place, job] {
+        if (pid) {
+            sysmon::Kill(pid);
+            for (int i = 0; i < 30; ++i) {   // let the old one let go of its files
+                bool gone = true;
+                for (auto& r : sysmon::Get().roblox) if (r.pid == pid) gone = false;
+                if (gone) break;
+                Sleep(100);
+            }
+        }
+        launcher::Queue(PlayUri(place, job));
+    }).detach();
+}
+
 // ---------------------------------------------------------------- history bookkeeping
 static void Account(Track& t, const Config& cfg) {
     Client& c = t.c;

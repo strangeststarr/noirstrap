@@ -12,7 +12,7 @@
 // and starts the new one. An older exe never overwrites a newer install.
 namespace setup {
 
-constexpr const char* kVersion = "2.5.2";
+constexpr const char* kVersion = "2.5.3";
 
 // The only official download. Empty until the GitHub page exists: the notice then says
 // "the official GitHub page" without a link.

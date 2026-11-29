@@ -83,7 +83,7 @@ static int64_t Qpc100ns() {
 }
 
 const char* KeyName(int idx) {
-    switch (idx) { case 1: return "Alt + R"; case 2: return "Ctrl + Shift + R"; }
+    switch (idx) { case 1: return "Alt + V"; case 2: return "Ctrl + Shift + R"; }
     return "Alt + C";
 }
 

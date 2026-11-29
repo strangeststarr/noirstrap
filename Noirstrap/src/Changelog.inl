@@ -4,6 +4,10 @@
 struct ChangeLine { int tag; const char* en; const char* es; };
 struct Release { const char* ver; int y, m, d; const char* nameEn; const char* nameEs; const ChangeLine* lines; int count; };
 
+static const ChangeLine kV253[] = {
+    { 0, "Alt + R rejoins the server you're on, in the Roblox window you're in.", "Alt + R te devuelve al servidor en el que estás, en la ventana de Roblox que tengas delante." },
+    { 1, "The replay key option that used Alt + R is now Alt + V.", "La opción de tecla de repetición que usaba Alt + R ahora es Alt + V." },
+};
 static const ChangeLine kV252[] = {
     { 0, "New icon.", "Icono nuevo." },
     { 0, "Option to hide Noirstrap once Roblox opens from it. Off by default, in Settings.", "Opción para ocultar Noirstrap cuando Roblox se abre desde él. Viene apagada, en Ajustes." },
@@ -82,6 +86,7 @@ static const ChangeLine kV100[] = {
 
 #define NS_REL(v, y, m, d, en, es, arr) { v, y, m, d, en, es, arr, (int)(sizeof arr / sizeof arr[0]) }
 static const Release kReleases[] = {
+    NS_REL("2.5.3", 2026, 11, 29, "Rejoin", "Volver", kV253),
     NS_REL("2.5.2", 2026, 11, 28, "Neon", "Neón", kV252),
     NS_REL("2.5.0", 2026, 11, 28, "Split", "Split", kV250),
     NS_REL("2.4.0", 2026, 11, 28, "Signal", "Señal", kV240),

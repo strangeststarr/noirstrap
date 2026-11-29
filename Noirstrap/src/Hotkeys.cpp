@@ -7,8 +7,8 @@ namespace hotkeys {
 
 static HWND g_target = nullptr;
 static bool g_registered = false;
-static int g_ovKey = -1, g_filterCombo = -1, g_musicCombo = -2, g_replayCombo = -2, g_crossCombo = -2, g_afkCombo = -2, g_timerShow = -2, g_timerRun = -2;   // what's currently registered
-enum : int { kIdOverlay = 101, kIdFilter = 102, kIdMusic = 103, kIdReplay = 104, kIdCross = 105, kIdAfk = 106, kIdTimerShow = 107, kIdTimerCycle = 108 };
+static int g_ovKey = -1, g_filterCombo = -1, g_musicCombo = -2, g_replayCombo = -2, g_crossCombo = -2, g_afkCombo = -2, g_timerShow = -2, g_timerRun = -2, g_rejoin = -2;   // what's currently registered
+enum : int { kIdOverlay = 101, kIdFilter = 102, kIdMusic = 103, kIdReplay = 104, kIdCross = 105, kIdAfk = 106, kIdTimerShow = 107, kIdTimerCycle = 108, kIdRejoin = 109 };
 
 static bool RelevantForeground() {
     HWND fg = GetForegroundWindow();
@@ -47,7 +47,7 @@ static void MusicKeys(int combo, UINT& mods, UINT& vk) {
 
 static void ReplayKeys(int combo, UINT& mods, UINT& vk) {
     switch (combo) {
-        case 1:  mods = MOD_ALT; vk = 'R'; break;
+        case 1:  mods = MOD_ALT; vk = 'V'; break;   // (was Alt+R, which is now rejoin)
         case 2:  mods = MOD_CONTROL | MOD_SHIFT; vk = 'R'; break;
         default: mods = MOD_ALT; vk = 'C'; break;
     }
@@ -100,10 +100,11 @@ static void Unregister() {
     UnregisterHotKey(g_target, kIdAfk);
     UnregisterHotKey(g_target, kIdTimerShow);
     UnregisterHotKey(g_target, kIdTimerCycle);
+    UnregisterHotKey(g_target, kIdRejoin);
     g_registered = false;
 }
 
-static void Register(int ovKey, int filterCombo, int musicCombo, int replayCombo, int crossCombo, int afkCombo, int timerShow, int timerRun) {
+static void Register(int ovKey, int filterCombo, int musicCombo, int replayCombo, int crossCombo, int afkCombo, int timerShow, int timerRun, int rejoin) {
     Unregister();
     UINT mods, vk;
     if (!RegisterHotKey(g_target, kIdOverlay, MOD_NOREPEAT, (UINT)ovKey))
@@ -134,7 +135,9 @@ static void Register(int ovKey, int filterCombo, int musicCombo, int replayCombo
         TimerRunKeys(timerRun, mods, vk);
         if (!RegisterHotKey(g_target, kIdTimerCycle, mods | MOD_NOREPEAT, vk)) util::Log("hotkeys: timer key is taken by another app");
     }
+    if (rejoin > 0 && !RegisterHotKey(g_target, kIdRejoin, MOD_ALT | MOD_NOREPEAT, 'R')) util::Log("hotkeys: Alt + R is taken by another app");
     g_registered = true;
+    g_rejoin = rejoin;
     g_timerShow = timerShow; g_timerRun = timerRun;
     g_afkCombo = afkCombo;
     g_ovKey = ovKey; g_filterCombo = filterCombo; g_musicCombo = musicCombo; g_replayCombo = replayCombo; g_crossCombo = crossCombo;
@@ -144,7 +147,7 @@ void Start(HWND target) { g_target = target; Update(); }
 
 void Update() {
     if (!g_target) return;
-    int ov, fc, mc, rc, cc, ac, ts, tc;
+    int ov, fc, mc, rc, cc, ac, ts, tc, rj;
     {
         std::lock_guard lk(config::Mutex());
         auto& c = config::Get();
@@ -156,17 +159,18 @@ void Update() {
         ac = c.afk.enabled ? c.afk.key : -1;
         ts = c.speedrun.enabled ? c.speedrun.key : -1;
         tc = c.speedrun.runKey;
+        rj = c.games.rejoinKey ? 1 : 0;
     }
     bool want = RelevantForeground();
     if (!want) { Unregister(); return; }
-    if (!g_registered || ov != g_ovKey || fc != g_filterCombo || mc != g_musicCombo || rc != g_replayCombo || cc != g_crossCombo || ac != g_afkCombo || ts != g_timerShow || tc != g_timerRun)
-        Register(ov, fc, mc, rc, cc, ac, ts, tc);
+    if (!g_registered || ov != g_ovKey || fc != g_filterCombo || mc != g_musicCombo || rc != g_replayCombo || cc != g_crossCombo || ac != g_afkCombo || ts != g_timerShow || tc != g_timerRun || rj != g_rejoin)
+        Register(ov, fc, mc, rc, cc, ac, ts, tc, rj);
 }
 
 bool OnHotKey(WPARAM id) {
     WPARAM what = id == kIdOverlay ? kOverlay : id == kIdFilter ? kFilterPanel : id == kIdMusic ? kMusicPanel
                 : id == kIdReplay ? kReplay : id == kIdCross ? kCrosshair : id == kIdAfk ? kAfkPanel
-                : id == kIdTimerShow ? kTimerShow : id == kIdTimerCycle ? kTimerCycle : 0;
+                : id == kIdTimerShow ? kTimerShow : id == kIdTimerCycle ? kTimerCycle : id == kIdRejoin ? kRejoin : 0;
     if (!what) return false;
     PostMessageW(g_target, WM_NOIR_HOTKEY, what, 0);
     return true;

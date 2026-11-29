@@ -61,6 +61,9 @@ std::string InviteLink(uint64_t placeId, const std::string& jobId);
 // Auto-reconnect waiting on its countdown (shown on the card): cancel it.
 void CancelReconnect();
 
+// Alt+R: the focused client rejoins its server (or, with none in front, the last server played).
+void RejoinNow();
+
 // --games-selftest <log>: replay a log through the parser (results in noirstrap.log)
 void SelfTest(const std::wstring& log);
 

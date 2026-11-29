@@ -8,7 +8,7 @@
 namespace hotkeys {
 
 constexpr UINT WM_NOIR_HOTKEY = WM_APP + 3;   // wParam: what was pressed
-enum : WPARAM { kOverlay = 1, kFilterPanel = 2, kMusicPanel = 3, kReplay = 4, kCrosshair = 5, kAfkPanel = 6, kTimerShow = 7, kTimerCycle = 8 };
+enum : WPARAM { kOverlay = 1, kFilterPanel = 2, kMusicPanel = 3, kReplay = 4, kCrosshair = 5, kAfkPanel = 6, kTimerShow = 7, kTimerCycle = 8, kRejoin = 9 };
 
 void Start(HWND target);        // main thread (the window's thread)
 void Update();                  // main thread, a few times a second: follow focus + settings

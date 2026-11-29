@@ -328,6 +328,7 @@ static void PageGames(Config& c, const sysmon::Snapshot& s) {
 
     BeginCard("joinopts", "WHEN YOU JOIN A SERVER");
     ToggleRow("Crash card", "If Roblox crashes in a game, a card offers to rejoin.", &c.games.crashCard);
+    ToggleRow("Rejoin key (Alt + R)", "Press Alt + R in Roblox to rejoin the server you are on. The client you are in closes and comes straight back. From Noirstrap, it opens the last server you played.", &c.games.rejoinKey);
     ToggleRow("Server card", "A small card over the game when you join: the game, where the server is (city and country) and a link friends can use to join you.", &c.games.serverCard);
     ToggleRow("Auto-reconnect", "If you lose connection (error 277, a server crash...), Noirstrap closes the stuck client and rejoins after a 5 second countdown you can cancel. Kicks, bans and \"joined from another device\" are never retried.", &c.games.autoReconnect);
     if (c.games.autoReconnect) {
@@ -657,7 +658,7 @@ static void PageReplay(Config& c) {
     if (!enc.empty()) Text(F.tiny, C_FAINT, "%s", (std::string(T("Encoder: ")) + enc).c_str());
     ImGui::Dummy(ImVec2(0, 4 * S));
     Text(F.semi, C_TEXT, "Save the clip");
-    { const char* l[] = { "Alt + C", "Alt + R", "Ctrl + Shift + R" }; const int v[] = { 0, 1, 2 }; Segmented("rkey", &r.key, l, v, 3); }
+    { const char* l[] = { "Alt + C", "Alt + V", "Ctrl + Shift + R" }; const int v[] = { 0, 1, 2 }; Segmented("rkey", &r.key, l, v, 3); }
     Text(F.tiny, C_FAINT, "Works while Roblox is in front. If another app (like the NVIDIA overlay) already uses it, pick another.");
     EndCard();
 

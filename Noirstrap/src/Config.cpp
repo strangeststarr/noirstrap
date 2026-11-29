@@ -17,7 +17,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModsCfg, cursor, font, userCurso
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CustomTheme, id, name, bg, mid, fg, contrast)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ThemeCfg, active, custom)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MotionCfg, set, intro, enter, backdrop, speed)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GamesCfg, serverCard, autoReconnect, sameServer, history, profiles, labels, ecoBackground, crashCard, discordJoin)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GamesCfg, serverCard, autoReconnect, sameServer, history, profiles, labels, ecoBackground, crashCard, discordJoin, rejoinKey)
 
 // Config has more fields than one NLOHMANN macro takes (63), so the field list is split in two.
 void to_json(json& nlohmann_json_j, const Config& nlohmann_json_t) {

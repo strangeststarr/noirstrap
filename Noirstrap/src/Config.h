@@ -114,6 +114,7 @@ struct GamesCfg {
     bool ecoBackground = false;      // background clients get Windows' efficiency mode
     bool crashCard = true;           // "Roblox crashed - rejoin" card
     bool discordJoin = false;        // Discord presence gets a "Join server" button (opt-in)
+    bool rejoinKey = true;           // Alt+R rejoins the server you were on
 };
 
 struct Config {
