@@ -197,6 +197,7 @@ static bool WaitFront(HWND w, int ms) {
 // another client's turn, you looking away) the next press is the other one and the character
 // never walks the same way twice in a row.
 static std::map<HWND, bool> g_lastW;   // loop thread only
+static std::map<HWND, int> g_debt;     // ms held W minus ms held S, per client (0 = right where it started)
 
 static int WindowIndex(HWND w) {
     for (auto& r : sysmon::Get().roblox) if (r.hwnd == w) return r.index;
@@ -230,16 +231,25 @@ static bool Nudge(const AfkCfg& cfg, Held& held) {
     if (cfg.mode == 0) {
         if (!grabbed) { held.Set(VK_LEFT, held.left, true); held.Set(VK_UP, held.up, true); wait(900); }
     } else {
-        // both directions, starting with the opposite of the last press, so it ends where it started
+        // both directions, starting with the opposite of the last press, so it ends where it started;
+        // anything left over from a cut-short press is made up first
         DWORD hold = std::min<DWORD>(HoldFor(cfg, t, true), 3000);
-        for (int i = 0; i < 2 && !grabbed; ++i) {
-            bool w = !g_lastW[t];
-            if (i) wait(80);
-            if (grabbed) break;
-            if (w) { held.Set('W', held.w, true); wait(hold); held.Set('W', held.w, false); }
-            else   { held.Set('S', held.s, true); wait(hold); held.Set('S', held.s, false); }
+        auto press = [&](bool w, DWORD ms) {
+            if (grabbed || !ms) return;
+            ULONGLONG t0 = GetTickCount64();
+            if (w) { held.Set('W', held.w, true); wait(ms); held.Set('W', held.w, false); }
+            else   { held.Set('S', held.s, true); wait(ms); held.Set('S', held.s, false); }
+            int h = (int)(GetTickCount64() - t0);
+            g_debt[t] += w ? h : -h;
             g_lastW[t] = w;
-        }
+            if (!grabbed) wait(80);
+        };
+        int debt = g_debt[t];
+        if (debt > 30) press(false, (DWORD)debt);
+        else if (debt < -30) press(true, (DWORD)-debt);
+        bool first = !g_lastW[t];
+        press(first, hold);
+        press(!first, hold);
     }
     held.ReleaseAll();
     if (grabbed) util::Log("anti-afk: you moved the mouse, handing back early");
@@ -282,14 +292,24 @@ static void TapOthers(const AfkCfg& cfg, Held& held) {
             }
         };
         wait(150);
-        // both directions in one visit, so the character ends where it started. It starts with the
-        // opposite of its last press (only matters if a visit was ever cut short).
+        // both directions in one visit, so the character ends where it started. If a press was ever
+        // cut short (you moved the mouse mid-tap), the exact missing time is made up first.
+        auto press = [&](WORD vk, DWORD ms) {
+            if (grabbed || !ms) return;
+            ULONGLONG t0 = GetTickCount64();
+            KeyTo(o, vk, true); wait(ms); KeyTo(o, vk, false);
+            int held = (int)(GetTickCount64() - t0);
+            g_debt[o] += vk == 'W' ? held : -held;
+            g_lastW[o] = vk == 'W';
+            if (!grabbed) wait(80);
+        };
+        int debt = g_debt[o];
+        if (debt > 30) press('S', (DWORD)debt);
+        else if (debt < -30) press('W', (DWORD)-debt);
         WORD first = g_lastW[o] ? 'S' : 'W', second = first == 'W' ? 'S' : 'W';
-        if (!grabbed) { KeyTo(o, first, true); wait(hold); g_lastW[o] = first == 'W'; }
-        KeyTo(o, first, false);
-        if (!grabbed) wait(80);
-        if (!grabbed) { KeyTo(o, second, true); wait(hold); g_lastW[o] = second == 'W'; }
-        KeyTo(o, second, false);
+        press(first, hold);
+        press(second, hold);
+        KeyTo(o, 'W', false); KeyTo(o, 'S', false);
         ++done;
         if (grabbed) { util::Log("anti-afk: you moved the mouse, handing back early"); break; }
     }
@@ -303,7 +323,12 @@ static void Loop() {
     Held held;
     uint64_t phaseAt = 0, lastRepeat = 0;
     int phase = 0;              // W+S: 0 W down, 1 wait, 2 S down, 3 wait
+    uint64_t phaseLen = 0;      // > 0: this press makes up for a cut-short one (its exact missing time)
     bool wasActive = false, wasOn = false;
+    // a press in the main client ends (finished or cut short): book how long it really was held
+    auto endPress = [&](HWND t, uint64_t now) {
+        if (wasActive && (phase == 0 || phase == 2)) g_debt[t] += (phase == 0 ? 1 : -1) * (int)(now - phaseAt);
+    };
     while (g_run) {
         AfkCfg cfg;
         { std::lock_guard lk(config::Mutex()); cfg = config::Get().afk; }
@@ -323,12 +348,13 @@ static void Loop() {
         bool midHold = g_on && wasActive && cfg.mode == 1 && (phase == 0 || phase == 2) && GetForegroundWindow() == t;
         if (g_on && cfg.others && now >= g_nextOthers && !midHold) {
             if (OtherClients(t).empty()) g_nextOthers = now + 10000;
-            else if (idle >= kQuietMs) { TapOthers(cfg, held); g_nextOthers = GetTickCount64() + everyOther; wasActive = false; continue; }
+            else if (idle >= kQuietMs) { if (cfg.mode == 1) endPress(t, now); TapOthers(cfg, held); g_nextOthers = GetTickCount64() + everyOther; wasActive = false; continue; }
         }
         const bool front = g_on && GetForegroundWindow() == t;
         g_state = (int)(!g_on ? State::Off : front ? State::Running : cfg.background ? State::Background : State::Paused);
         if (!front) {
             held.ReleaseAll();
+            if (t && cfg.mode == 1) endPress(t, now);   // you switched away mid-press: remember how much
             wasActive = false;
             // you're elsewhere: nudge when it's due AND you've been still for kQuietMs. No deadline: if you
             // keep playing it keeps waiting (checked again right before switching).
@@ -342,7 +368,11 @@ static void Loop() {
         g_waitingQuiet = false;
         g_nextNudge = now + every;   // in the window, it runs continuously; the timer starts when you leave
         if (!wasActive) {   // (back) in the main client: carry on with the opposite of its last press
-            wasActive = true; phase = g_lastW[t] ? 2 : 0; phaseAt = now; lastRepeat = 0;
+            wasActive = true; phaseAt = now; lastRepeat = 0; phaseLen = 0;
+            int debt = g_debt[t];
+            if (cfg.mode == 1 && debt > 30)       { phase = 2; phaseLen = debt; }    // owes some S
+            else if (cfg.mode == 1 && debt < -30) { phase = 0; phaseLen = -debt; }   // owes some W
+            else phase = g_lastW[t] ? 2 : 0;
             if (cfg.mode == 1) g_lastW[t] = phase == 0;
         }
 
@@ -354,10 +384,12 @@ static void Loop() {
             held.Set(VK_LEFT, held.left, false); held.Set(VK_UP, held.up, false);
             uint64_t hold = HoldFor(cfg, t, true);
             uint64_t wait = (uint64_t)(std::clamp(cfg.intervalSec, 0.2f, 600.f) * 1000);
-            uint64_t len = (phase % 2 == 0) ? hold : wait;
+            uint64_t len = (phase % 2 == 0) ? (phaseLen ? phaseLen : hold) : wait;
             held.Set('W', held.w, phase == 0);
             held.Set('S', held.s, phase == 2);
             if (now - phaseAt >= len) {
+                endPress(t, now);
+                phaseLen = 0;
                 phase = (phase + 1) % 4; phaseAt = now;
                 if (phase == 0) g_lastW[t] = true;        // W goes down
                 else if (phase == 2) g_lastW[t] = false;  // S goes down
