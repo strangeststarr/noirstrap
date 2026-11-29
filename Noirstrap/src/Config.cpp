@@ -12,7 +12,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GameProfile, name, enabled, filt
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpeedrunCfg, enabled, key, runKey, scale, opacity, hints, mode, minutes, popUp, sound)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CrosshairCfg, enabled, style, color, size, thickness, gap, outline, centerDot, opacity, key)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ReplayCfg, enabled, seconds, quality, fps, audio, key, folder, showCard)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(AfkCfg, enabled, mode, holdSec, intervalSec, key, background, nudgeMin)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(AfkCfg, enabled, mode, holdSec, intervalSec, key, background, nudgeMin, others, othersMin, tapSec)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModsCfg, cursor, font, userCursorCentered)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CustomTheme, id, name, bg, mid, fg, contrast)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ThemeCfg, active, custom)

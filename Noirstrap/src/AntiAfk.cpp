@@ -8,6 +8,8 @@
 #include <cmath>
 #include <string>
 #include "Hotkeys.h"
+#include "SysMonitor.h"
+#include <vector>
 #include "Lang.h"
 #include <objidl.h>
 namespace Gdiplus { using std::min; using std::max; }
@@ -140,9 +142,11 @@ void PreviewBadge(const std::wstring& png) {
 // Keys go in as hardware scan codes (what a real keyboard sends), and a key-down is only ever sent
 // while the target Roblox window is the one in front (checked right before each one). Key-ups are
 // always sent so nothing stays held.
-static void Key(WORD vk, bool down) {
-    HWND t = g_target.load();
+static std::atomic<DWORD> g_lastInject{ 0 };   // GetTickCount() of our last key, to tell it apart from yours
+
+static void KeyTo(HWND t, WORD vk, bool down) {
     if (down && GetForegroundWindow() != t) return;
+    g_lastInject = GetTickCount();
     bool ext = vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN;
     INPUT in{};
     in.type = INPUT_KEYBOARD;
@@ -150,6 +154,7 @@ static void Key(WORD vk, bool down) {
     in.ki.dwFlags = KEYEVENTF_SCANCODE | (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (down ? 0 : KEYEVENTF_KEYUP);
     SendInput(1, &in, sizeof in);
 }
+static void Key(WORD vk, bool down) { KeyTo(g_target.load(), vk, down); }
 
 struct Held {
     bool left = false, up = false, w = false, s = false;
@@ -166,9 +171,20 @@ static std::atomic<uint64_t> g_nextNudge{ 0 };
 static std::atomic<bool> g_waitingQuiet{ false };   // a nudge is due, but you're busy
 static const uint64_t kQuietMs = 3000;
 
-static uint64_t IdleMs() {
+// How long since YOU last touched the keyboard or mouse. Windows counts our own keys as input too,
+// so input that lands right after one of ours is ignored (polled every loop, so yours still shows up).
+static DWORD g_userInput = GetTickCount();
+static DWORD g_seenInput = 0;
+static void TrackInput() {
     LASTINPUTINFO li{ sizeof li };
-    return GetLastInputInfo(&li) ? GetTickCount() - li.dwTime : 0;
+    if (!GetLastInputInfo(&li) || li.dwTime == g_seenInput) return;
+    g_seenInput = li.dwTime;
+    DWORD inj = g_lastInject;
+    if (!(li.dwTime >= inj && li.dwTime - inj < 120)) g_userInput = li.dwTime;
+}
+static uint64_t IdleMs() {
+    TrackInput();
+    return GetTickCount() - g_userInput;
 }
 
 static bool WaitFront(HWND w, int ms) {
@@ -208,6 +224,51 @@ static bool Nudge(const AfkCfg& cfg, Held& held) {
     return true;
 }
 
+// The other clients: one quick tap each (W, then S, each held tapSec), then focus goes back to the
+// window that was in front (your main client). Same rules as a nudge: only when you've been still,
+// keys only while that window is in front, mouse movement hands back at once.
+static std::atomic<uint64_t> g_nextOthers{ 0 };
+
+static std::vector<HWND> OtherClients(HWND main) {
+    std::vector<HWND> v;
+    for (auto& r : sysmon::Get().roblox)
+        if (r.hwnd && r.hwnd != main && IsWindow(r.hwnd) && IsWindowVisible(r.hwnd)) v.push_back(r.hwnd);
+    return v;
+}
+
+static void TapOthers(const AfkCfg& cfg, Held& held) {
+    HWND main = g_target.load(), prev = GetForegroundWindow();
+    auto others = OtherClients(main);
+    if (others.empty()) return;
+    held.ReleaseAll();
+    DWORD hold = (DWORD)(std::clamp(cfg.tapSec, 0.05f, 2.f) * 1000);
+    int done = 0;
+    for (HWND o : others) {
+        if (IsIconic(o)) ShowWindow(o, SW_RESTORE);
+        SwitchToThisWindow(o, TRUE);
+        if (!WaitFront(o, 500)) { util::Log("anti-afk: couldn't bring another client up"); continue; }
+        POINT p0{}; GetCursorPos(&p0);
+        bool grabbed = false;
+        auto wait = [&](DWORD ms) {
+            for (DWORD e = 0; e < ms && !grabbed; e += 10) {
+                POINT p{}; GetCursorPos(&p);
+                if (std::abs(p.x - p0.x) + std::abs(p.y - p0.y) > 3 || GetForegroundWindow() != o) grabbed = true;
+                else Sleep(10);
+            }
+        };
+        wait(150);
+        if (!grabbed) { KeyTo(o, 'W', true); wait(hold); } KeyTo(o, 'W', false);
+        if (!grabbed) wait(60);
+        if (!grabbed) { KeyTo(o, 'S', true); wait(hold); } KeyTo(o, 'S', false);
+        ++done;
+        if (grabbed) { util::Log("anti-afk: you moved the mouse, handing back early"); break; }
+    }
+    Sleep(40);
+    HWND back = prev && IsWindow(prev) && std::find(others.begin(), others.end(), prev) == others.end() ? prev : main;
+    if (back && IsWindow(back)) SwitchToThisWindow(back, TRUE);
+    util::Log("anti-afk: tapped %d other client(s)", done);
+}
+
 static void Loop() {
     Held held;
     uint64_t phaseAt = 0, lastRepeat = 0;
@@ -223,8 +284,15 @@ static void Loop() {
         }
         uint64_t now = GetTickCount64();
         uint64_t every = (uint64_t)(std::clamp(cfg.nudgeMin, 1.f, 15.f) * 60000);
-        if (g_on && !wasOn) g_nextNudge = now + every;
+        uint64_t everyOther = (uint64_t)(std::clamp(cfg.othersMin, 0.5f, 15.f) * 60000);
+        if (g_on && !wasOn) { g_nextNudge = now + every; g_nextOthers = now + std::min<uint64_t>(everyOther, 15000); }
         wasOn = g_on;
+        uint64_t idle = IdleMs();   // polled every loop, so your own input is told apart from ours
+        // the other clients get their tap when it's due and you've been still (asleep, AFK)
+        if (g_on && cfg.others && now >= g_nextOthers) {
+            if (OtherClients(t).empty()) g_nextOthers = now + 10000;
+            else if (idle >= kQuietMs) { TapOthers(cfg, held); g_nextOthers = GetTickCount64() + everyOther; wasActive = false; continue; }
+        }
         const bool front = g_on && GetForegroundWindow() == t;
         g_state = (int)(!g_on ? State::Off : front ? State::Running : cfg.background ? State::Background : State::Paused);
         if (!front) {
@@ -233,8 +301,8 @@ static void Loop() {
             // you're elsewhere: nudge when it's due AND you've been still for kQuietMs. No deadline: if you
             // keep playing it keeps waiting (checked again right before switching).
             bool due = g_on && cfg.background && now >= g_nextNudge;
-            g_waitingQuiet = due && IdleMs() < kQuietMs;
-            if (due && IdleMs() >= kQuietMs)
+            g_waitingQuiet = due && idle < kQuietMs;
+            if (due && idle >= kQuietMs)
                 g_nextNudge = GetTickCount64() + (Nudge(cfg, held) ? every : 30000);
             Sleep(60);
             continue;
@@ -250,7 +318,7 @@ static void Loop() {
         } else {               // W, pause, S, pause
             held.Set(VK_LEFT, held.left, false); held.Set(VK_UP, held.up, false);
             uint64_t hold = (uint64_t)(std::clamp(cfg.holdSec, 0.05f, 10.f) * 1000);
-            uint64_t wait = (uint64_t)(std::clamp(cfg.intervalSec, 0.5f, 600.f) * 1000);
+            uint64_t wait = (uint64_t)(std::clamp(cfg.intervalSec, 0.2f, 600.f) * 1000);
             uint64_t len = (phase % 2 == 0) ? hold : wait;
             held.Set('W', held.w, phase == 0);
             held.Set('S', held.s, phase == 2);

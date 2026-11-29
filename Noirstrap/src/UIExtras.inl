@@ -200,11 +200,22 @@ void DrawAfk() {
     if (c.afk.mode == 1) {
         ImGui::Dummy(ImVec2(0, 2 * S));
         SliderRow("Hold", &c.afk.holdSec, 0.1f, 5.f, "%.1f s", 90);
-        SliderRow("Interval", &c.afk.intervalSec, 1.f, 120.f, "%.0f s", 90);
+        SliderRow("Interval", &c.afk.intervalSec, 0.2f, 120.f, c.afk.intervalSec < 10 ? "%.1f s" : "%.0f s", 90);
     }
     ImGui::Dummy(ImVec2(0, 4 * S));
     ToggleRow("Keep it going while I use other apps", "Every few minutes it brings this window up for about a second, moves your character and puts you straight back. It never switches while you're busy: it waits until you've been still for 3 seconds, and hands back at once if you move the mouse.", &c.afk.background);
     if (c.afk.background) SliderRow("Every", &c.afk.nudgeMin, 1.f, 15.f, "%.0f min", 90);
+    {
+        int n = 0;
+        for (auto& r : sysmon::Get().roblox) if (r.hwnd && r.hwnd != game && IsWindowVisible(r.hwnd)) ++n;
+        char d[200];
+        snprintf(d, sizeof d, T("Every few minutes your other Roblox windows (%d right now) each get a quick W / S tap, then you're back in this one. Only while you've been still for 3 seconds."), n);
+        ToggleRow("Keep my other clients awake too", d, &c.afk.others);
+    }
+    if (c.afk.others) {
+        SliderRow("Tap every", &c.afk.othersMin, 0.5f, 15.f, c.afk.othersMin < 10 ? "%.1f min" : "%.0f min", 90);
+        SliderRow("Tap", &c.afk.tapSec, 0.05f, 1.f, "%.2f s", 90);
+    }
 
     float bh = 48 * S, by = ImGui::GetWindowHeight() - bh - 58 * S;
     ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 8 * S, by));

@@ -352,3 +352,8 @@
     { "Couldn't start writing", "No se pudo empezar a escribir" }, { "Reading the clip failed", "Falló la lectura del clip" },
     { "Writing the new clip failed", "Falló la escritura del clip nuevo" }, { "Couldn't finish the new clip", "No se pudo terminar el clip nuevo" },
     { "The clip has no video", "El clip no tiene vídeo" },
+    // ---- anti-afk: other clients
+    { "Keep my other clients awake too", "Mantener despiertos también mis otros clientes" },
+    { "Every few minutes your other Roblox windows (%d right now) each get a quick W / S tap, then you're back in this one. Only while you've been still for 3 seconds.",
+      "Cada pocos minutos, tus otras ventanas de Roblox (%d ahora) reciben un toque rápido de W / S y luego vuelves a esta. Solo si llevas 3 segundos sin tocar nada." },
+    { "Tap every", "Toque cada" }, { "Tap", "Toque" },

@@ -68,6 +68,9 @@ struct AfkCfg {
     int key = 0;                     // panel: 0 Alt+A, 1 Alt+Q, 2 Ctrl+Shift+A
     bool background = false;         // keep it going while you use other windows (short focus nudges)
     float nudgeMin = 5.f;            // minutes between nudges
+    bool others = false;             // also keep the other Roblox clients awake (quick taps, focus comes back)
+    float othersMin = 2.f;           // minutes between taps on the other clients
+    float tapSec = 0.15f;            // how long W / S are held on the other clients
 };
 
 // Speedrun timer (Overlay page): a panel in the top-left of the Roblox window.
