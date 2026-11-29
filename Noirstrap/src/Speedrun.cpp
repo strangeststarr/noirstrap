@@ -27,6 +27,7 @@ static std::mutex g_mx;
 static long long g_acc = 0;        // QPC ticks banked by earlier runs / before the last pause
 static long long g_since = 0;      // QPC at the last start (running only)
 static bool g_running = false;
+static uint64_t g_doneAt = 0;      // countdown: GetTickCount64() when it hit 0 (0 = not done)
 
 static long long Qpc() { LARGE_INTEGER v; QueryPerformanceCounter(&v); return v.QuadPart; }
 static long long Freq() { static long long f = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v.QuadPart; }(); return f; }
@@ -52,11 +53,40 @@ void Cycle() {
 }
 
 void Reset() {
-    { std::lock_guard lk(g_mx); g_acc = 0; g_running = false; }
+    { std::lock_guard lk(g_mx); g_acc = 0; g_running = false; g_doneAt = 0; }
     Wake();
 }
 
 bool Running() { std::lock_guard lk(g_mx); return g_running; }
+bool Done() { std::lock_guard lk(g_mx); return g_doneAt != 0; }
+
+static double Length(const SpeedrunCfg& c) { return std::clamp(c.minutes, 1, 600) * 60.0; }
+
+void Display(const SpeedrunCfg& c, double elapsed, std::string& big, std::string& tail) {
+    if (c.mode == 1) {   // countdown: whole seconds, rounded up so it starts on 40:00 and ends on 0:00
+        big = Format(std::ceil(std::max(0.0, Length(c) - elapsed) - 1e-6), false);
+        tail.clear();
+        return;
+    }
+    std::string full = Format(elapsed);
+    size_t dot = full.rfind('.');
+    big = full.substr(0, dot); tail = full.substr(dot);
+}
+
+// Countdown reached 0: stop on 0:00, pop the panel back up if it was hidden, chime.
+static void CheckDone(const SpeedrunCfg& c) {
+    if (c.mode != 1) return;
+    {
+        std::lock_guard lk(g_mx);
+        if (!g_running) return;
+        long long len = (long long)(Length(c) * Freq());
+        if (g_acc + (Qpc() - g_since) < len) return;
+        g_acc = len; g_running = false; g_doneAt = GetTickCount64();
+    }
+    util::Log("timer: countdown finished");
+    if (c.popUp) g_shown = true;
+    if (c.sound) MessageBeep(MB_ICONASTERISK);
+}
 
 double Seconds() {
     std::lock_guard lk(g_mx);
@@ -87,9 +117,14 @@ static void RoundRect(GraphicsPath& p, REAL x, REAL y, REAL w, REAL h, REAL r) {
 }
 
 static void Render(const SpeedrunCfg& c, const RECT& area, float k, double sec, bool running, const wchar_t* savePng = nullptr) {
-    std::string full = Format(sec);
-    size_t dot = full.rfind('.');
-    std::wstring big = util::Widen(full.substr(0, dot)), msTxt = util::Widen(full.substr(dot));
+    std::string bigS, smallS;
+    Display(c, sec, bigS, smallS);
+    std::wstring big = util::Widen(bigS), msTxt = util::Widen(smallS);
+    const bool countdown = c.mode == 1;
+    uint64_t doneAt; { std::lock_guard lk(g_mx); doneAt = g_doneAt; }
+    const bool done = countdown && doneAt;
+    // first 10 s after it ends: the panel pulses
+    const float flash = done && GetTickCount64() - doneAt < 10000 ? 0.5f + 0.5f * std::cos((float)((GetTickCount64() - doneAt) % 900) / 900.f * 6.2832f) : 0.f;
     const bool started = running || sec > 0;
     const bool hint = c.hints && !running;
 
@@ -102,7 +137,7 @@ static void Render(const SpeedrunCfg& c, const RECT& area, float k, double sec, 
     {
         Graphics mg(screen);
         mg.MeasureString(big.c_str(), -1, &fBig, PointF(0, 0), &sf, &bb);
-        mg.MeasureString(msTxt.c_str(), -1, &fSmall, PointF(0, 0), &sf, &sb);
+        if (!msTxt.empty()) mg.MeasureString(msTxt.c_str(), -1, &fSmall, PointF(0, 0), &sf, &sb);
     }
     std::wstring hintTxt;
     if (hint) {
@@ -133,28 +168,29 @@ static void Render(const SpeedrunCfg& c, const RECT& area, float k, double sec, 
         g.Clear(Color(0, 0, 0, 0));
         BYTE a = (BYTE)std::clamp(c.opacity * 255 / 100, 40, 255);
         GraphicsPath bg; RoundRect(bg, 0.5f, 0.5f, W - 1.f, H - 1.f, 12 * k);
-        SolidBrush bgb(Color(a, 6, 6, 6)); g.FillPath(&bgb, &bg);
-        Pen border(Color(std::min<int>(a, running ? 110 : 60), 255, 255, 255), 1.f); g.DrawPath(&border, &bg);
+        SolidBrush bgb(Color(a, (BYTE)(6 + 40 * flash), (BYTE)(6 + 40 * flash), (BYTE)(6 + 40 * flash))); g.FillPath(&bgb, &bg);
+        Pen border(Color(done ? (BYTE)(120 + 135 * flash) : (BYTE)std::min<int>(a, running ? 110 : 60), 255, 255, 255), done ? 1.5f * k : 1.f); g.DrawPath(&border, &bg);
 
         SolidBrush white(Color(255, 250, 250, 250)), dim(Color(255, 150, 150, 150)), faint(Color(255, 95, 95, 95));
         float y = pad;
-        g.DrawString(L"S P E E D R U N", -1, &fHead, PointF(pad, y), &sf, &dim);
+        g.DrawString(countdown ? L"T I M E R" : L"S P E E D R U N", -1, &fHead, PointF(pad, y), &sf, &dim);
         // state, top right: a white dot that breathes while running
-        std::wstring st = util::Widen(lang::T(running ? "LIVE" : started ? "PAUSED" : "READY"));
+        std::wstring st = util::Widen(lang::T(done ? "TIME'S UP" : running ? "LIVE" : started ? "PAUSED" : "READY"));
         RectF stb; g.MeasureString(st.c_str(), -1, &fHead, PointF(0, 0), &sf, &stb);
         float sx = W - pad - stb.Width;
-        g.DrawString(st.c_str(), -1, &fHead, PointF(sx, y), &sf, running ? &white : &dim);
+        g.DrawString(st.c_str(), -1, &fHead, PointF(sx, y), &sf, running || done ? &white : &dim);
         if (running) {
             float ph = 0.5f + 0.5f * std::sin((float)(GetTickCount64() % 1200) / 1200.f * 6.2832f);
             SolidBrush dotb(Color((BYTE)(120 + 135 * ph), 255, 255, 255));
             float r = 3.2f * k; g.FillEllipse(&dotb, sx - 8 * k - r, y + 6 * k - r, r * 2, r * 2);
         }
         y += headH;
-        SolidBrush& digits = started ? white : dim;
+        SolidBrush& digits = started || countdown ? white : dim;
         g.DrawString(big.c_str(), -1, &fBig, PointF(pad, y - 2 * k), &sf, &digits);
         // milliseconds sit on the same baseline, a size down
         float base = y - 2 * k + fBig.GetHeight(&g) * 0.80f;
-        g.DrawString(msTxt.c_str(), -1, &fSmall, PointF(pad + bb.Width + 2 * k, base - fSmall.GetHeight(&g) * 0.80f), &sf, running ? &white : &dim);
+        if (!msTxt.empty())
+            g.DrawString(msTxt.c_str(), -1, &fSmall, PointF(pad + bb.Width + 2 * k, base - fSmall.GetHeight(&g) * 0.80f), &sf, running ? &white : &dim);
         y += digitsH;
         if (hint) g.DrawString(hintTxt.c_str(), -1, &fHint, PointF(pad, y + 4 * k), &sf, &faint);
         if (savePng) {   // test hook: the panel over a mid-grey "game"
@@ -201,8 +237,11 @@ static void Thread() {
         DWORD pid = 0; GetWindowThreadProcessId(fg, &pid);
         HWND rbx = nullptr;
         for (auto& r : sysmon::Get().roblox) if (r.pid == pid) rbx = r.hwnd ? r.hwnd : fg;
+        if (c.enabled) CheckDone(c);
         bool want = c.enabled && g_shown && rbx && !IsIconic(rbx);
         bool running = Running();
+        uint64_t doneAt; { std::lock_guard lk(g_mx); doneAt = g_doneAt; }
+        bool flashing = c.mode == 1 && doneAt && GetTickCount64() - doneAt < 10500;
         if (want) {
             RECT area; GetClientRect(rbx, &area);
             POINT tl{ area.left, area.top }, br{ area.right, area.bottom };
@@ -212,21 +251,25 @@ static void Thread() {
             if (k <= 0) k = 1;
             k *= std::clamp(c.scale, 0.6f, 2.f);
             double sec = Seconds();
-            char key[160];
-            snprintf(key, sizeof key, "%ld,%ld,%.3f,%d,%d,%d,%d,%.3f", area.left, area.top, k, c.opacity, c.runKey, c.hints, running, sec);
-            if (running || !visible || lastKey != key) { Render(c, area, k, sec, running); lastKey = key; visible = true; }
+            std::string big, tail; Display(c, sec, big, tail);
+            char key[200];
+            snprintf(key, sizeof key, "%ld,%ld,%.3f,%d,%d,%d,%d,%d,%s%s,%d", area.left, area.top, k, c.opacity, c.runKey, c.hints, c.mode, running, big.c_str(), tail.c_str(), doneAt != 0);
+            if (flashing || !visible || lastKey != key) { Render(c, area, k, sec, running); lastKey = key; visible = true; }
         } else if (visible) { ShowWindow(g_wnd, SW_HIDE); visible = false; lastKey.clear(); g_height = 0; }
         HANDLE hs[1] = { g_wake };
-        // ~60 fps while the clock runs so the milliseconds roll; otherwise only on changes
-        MsgWaitForMultipleObjects(1, hs, FALSE, visible && running ? 15 : 150, QS_ALLINPUT);
+        // ~60 fps while the stopwatch runs so the milliseconds roll, or while the finished countdown
+        // pulses; a countdown only changes once a second
+        DWORD wait = visible && (flashing || (running && c.mode == 0)) ? 15 : running ? 50 : 150;
+        MsgWaitForMultipleObjects(1, hs, FALSE, wait, QS_ALLINPUT);
     }
     DestroyWindow(g_wnd); g_wnd = nullptr;
     GdiplusShutdown(tok);
 }
 
-void TestShot(const wchar_t* path, double sec, bool running, int runKey) {
+void TestShot(const wchar_t* path, double sec, bool running, int runKey, int mode) {
     ULONG_PTR tok; GdiplusStartupInput gsi; GdiplusStartup(&tok, &gsi, nullptr);
-    SpeedrunCfg c; c.runKey = runKey;
+    SpeedrunCfg c; c.runKey = runKey; c.mode = mode;
+    if (mode == 1 && sec >= Length(c)) g_doneAt = GetTickCount64() - 1;   // brightest point of the pulse
     Render(c, RECT{}, 1.f, sec, running, path);
     GdiplusShutdown(tok);
 }

@@ -925,7 +925,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         if (wcscmp(argv[i], L"--settings") == 0) openSettings = true;
         if (wcscmp(argv[i], L"--uninstall") == 0) uninstall = true;
         if (wcscmp(argv[i], L"--speedrun-shot") == 0 && i + 4 < argc) {   // test: the in-game timer panel as a PNG
-            speedrun::TestShot(argv[i + 1], _wtof(argv[i + 2]), _wtoi(argv[i + 3]) != 0, _wtoi(argv[i + 4]));
+            speedrun::TestShot(argv[i + 1], _wtof(argv[i + 2]), _wtoi(argv[i + 3]) != 0, _wtoi(argv[i + 4]), i + 5 < argc ? _wtoi(argv[i + 5]) : 0);
             return 0;
         }
         if (wcscmp(argv[i], L"--quiet") == 0) quiet = true;

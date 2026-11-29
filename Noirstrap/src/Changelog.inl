@@ -5,7 +5,8 @@ struct ChangeLine { int tag; const char* en; const char* es; };
 struct Release { const char* ver; int y, m, d; const char* nameEn; const char* nameEs; const ChangeLine* lines; int count; };
 
 static const ChangeLine kV253[] = {
-    { 0, "Alt + R rejoins the server you're on, in the Roblox window you're in.", "Alt + R te devuelve al servidor en el que estás, en la ventana de Roblox que tengas delante." },
+    { 0, "Alt + R rejoins the server you're on. You keep playing until the new client is ready.", "Alt + R te devuelve al servidor en el que estás. Sigues jugando hasta que el nuevo cliente está listo." },
+    { 0, "The timer can count down now. Set the length, hide it, and it pops back up when time's up.", "El cronómetro ahora puede hacer cuenta atrás. Elige la duración, ocúltalo y vuelve a aparecer cuando se acaba el tiempo." },
     { 1, "The replay key option that used Alt + R is now Alt + V.", "La opción de tecla de repetición que usaba Alt + R ahora es Alt + V." },
 };
 static const ChangeLine kV252[] = {

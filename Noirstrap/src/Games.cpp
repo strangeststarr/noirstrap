@@ -511,7 +511,29 @@ void RejoinNow() {
     card::Show(s);
     util::Log("rejoin key: %s place %llu", focused ? "focused client" : "last server", place);
     DWORD pid = focused ? fgPid : 0;
-    std::thread([pid, place, job] {
+    bool multiOn;
+    { std::lock_guard lk(config::Mutex()); multiOn = config::Get().multiInstance; }
+    std::thread([pid, place, job, multiOn] {
+        if (pid && multiOn) {
+            // Hand-off: the new client starts while you keep playing in the old one; the old one
+            // closes once the new window is up (before it joins, so it isn't kicked for "same account").
+            std::set<DWORD> before;
+            for (auto& r : sysmon::Get().roblox) before.insert(r.pid);
+            uint64_t t0 = GetTickCount64();
+            launcher::ClearError();
+            launcher::Queue(PlayUri(place, job));
+            bool up = false;
+            while (GetTickCount64() - t0 < 60000) {
+                Sleep(200);
+                if (GetTickCount64() - t0 > 1500 && !launcher::Busy() && !launcher::LastError().empty()) break;   // launch failed
+                for (auto& r : sysmon::Get().roblox)
+                    if (!before.count(r.pid) && r.hwnd && IsWindowVisible(r.hwnd)) up = true;
+                if (up) break;
+            }
+            if (up) { util::Log("rejoin key: new client is up, closing the old one"); sysmon::Kill(pid); }
+            else util::Log("rejoin key: the new client never showed up, keeping the old one");
+            return;
+        }
         if (pid) {
             sysmon::Kill(pid);
             for (int i = 0; i < 30; ++i) {   // let the old one let go of its files

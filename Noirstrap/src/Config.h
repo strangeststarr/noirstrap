@@ -78,6 +78,10 @@ struct SpeedrunCfg {
     float scale = 1.f;
     int opacity = 85;
     bool hints = true;               // key reminder under the time while it isn't running
+    int mode = 0;                    // 0 stopwatch (speedrun), 1 countdown
+    int minutes = 40;                // countdown length
+    bool popUp = true;               // countdown: a hidden timer shows itself when it hits 0
+    bool sound = true;               // countdown: a chime when it hits 0
 };
 
 struct ModsCfg {

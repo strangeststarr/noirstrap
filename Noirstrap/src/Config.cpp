@@ -9,7 +9,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FilterPreset,
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Profile, setupDone, nickname, lang, musicMini, noticeSeen, lastVersion)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GameProfile, name, enabled, filter, crosshair, overlay, fpsCap)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpeedrunCfg, enabled, key, runKey, scale, opacity, hints)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpeedrunCfg, enabled, key, runKey, scale, opacity, hints, mode, minutes, popUp, sound)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CrosshairCfg, enabled, style, color, size, thickness, gap, outline, centerDot, opacity, key)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ReplayCfg, enabled, seconds, quality, fps, audio, key, folder, showCard)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(AfkCfg, enabled, mode, holdSec, intervalSec, key, background, nudgeMin)

@@ -585,36 +585,49 @@ static void CrosshairCard(Config& c) {
 
 // ------------------------------------------------------------------ speedrun timer (Overlay page)
 static void SpeedrunCard(Config& c) {
-    BeginCard("speedrun", "SPEEDRUN TIMER");
+    BeginCard("speedrun", "TIMER");
     SpeedrunCfg& x = c.speedrun;
     char desc[256];
-    snprintf(desc, sizeof desc, T("A timer to the millisecond in the top-left of the Roblox window. %s shows or hides it in game. Clicks go straight through it."), speedrun::ShowKeyName(x.key));
-    ToggleRow("Speedrun timer", desc, &x.enabled);
+    snprintf(desc, sizeof desc, T("A stopwatch to the millisecond or a countdown, in the top-left of the Roblox window. %s shows or hides it in game. Clicks go straight through it."), speedrun::ShowKeyName(x.key));
+    ToggleRow("Timer overlay", desc, &x.enabled);
     ImGui::Dummy(ImVec2(0, 2 * S));
+    {
+        const char* l[] = { "Stopwatch", "Countdown" }; const int v[] = { 0, 1 };
+        if (Segmented("srmode", &x.mode, l, v, 2)) speedrun::Reset();
+    }
+    if (x.mode == 1) {
+        Text(F.semi, C_TEXT, "Length");
+        const char* l[] = { "5 min", "10 min", "15 min", "30 min", "40 min", "60 min" }; const int v[] = { 5, 10, 15, 30, 40, 60 };
+        int before = x.minutes;
+        Segmented("srlen", &x.minutes, l, v, 6);
+        SliderRowInt("Custom", &x.minutes, 1, 180, "%d min", 130, 320);
+        if (x.minutes != before && !speedrun::Running()) speedrun::Reset();
+    }
+    ImGui::Dummy(ImVec2(0, 4 * S));
     // live preview: the same clock the overlay shows
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 p = ImGui::GetCursorScreenPos();
     float pw = 290 * S, ph = 128 * S;
     DarkScene(dl, p, ImVec2(p.x + pw, p.y + ph), nullptr, 12 * S);
     double sec = speedrun::Seconds();
-    bool run = speedrun::Running(), started = run || sec > 0;
+    bool run = speedrun::Running(), started = run || sec > 0, done = x.mode == 1 && speedrun::Done(), cd = x.mode == 1;
     ImVec2 b0(p.x + 14 * S, p.y + 14 * S), b1(p.x + pw - 14 * S, p.y + ph - 14 * S);
     dl->AddRectFilled(b0, b1, A(IM_COL32(6, 6, 6, 220)), 12 * S);
-    dl->AddRect(b0, b1, A(IM_COL32(255, 255, 255, run ? 110 : 60)), 12 * S, 0, 1 * S);
-    TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b0.x + 14 * S, b0.y + 12 * S), C_DIM, "S P E E D R U N");
-    const char* st = T(run ? "LIVE" : started ? "PAUSED" : "READY");
+    dl->AddRect(b0, b1, A(IM_COL32(255, 255, 255, run || done ? 110 : 60)), 12 * S, 0, 1 * S);
+    TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b0.x + 14 * S, b0.y + 12 * S), C_DIM, cd ? "T I M E R" : "S P E E D R U N");
+    const char* st = T(done ? "TIME'S UP" : run ? "LIVE" : started ? "PAUSED" : "READY");
     ImVec2 sts = MeasureRaw(F.tiny, F.tiny->LegacySize * 0.8f, st);
-    TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b1.x - 14 * S - sts.x, b0.y + 12 * S), run ? C_WHITE : C_DIM, st);
+    TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b1.x - 14 * S - sts.x, b0.y + 12 * S), run || done ? C_WHITE : C_DIM, st);
     if (run) dl->AddCircleFilled(ImVec2(b1.x - 22 * S - sts.x, b0.y + 12 * S + sts.y * 0.5f), 3 * S,
                                  A(IM_COL32(255, 255, 255, (int)(140 + 115 * (0.5f + 0.5f * std::sin((float)ImGui::GetTime() * 5.2f))))), 12);
-    std::string full = speedrun::Format(sec);
-    size_t dot = full.rfind('.');
-    std::string big = full.substr(0, dot), msTxt = full.substr(dot);
+    std::string big, msTxt;
+    speedrun::Display(x, sec, big, msTxt);
     float bs = F.hero->LegacySize * 0.8f, ss = bs * 0.6f;
     ImVec2 bsz = MeasureRaw(F.hero, bs, big.c_str());
-    ImU32 dc = started ? C_WHITE : C_DIM;
+    ImU32 dc = started || cd ? C_WHITE : C_DIM;
     TextAtRaw(dl, F.hero, bs, ImVec2(b0.x + 14 * S, b0.y + 32 * S), dc, big.c_str());
-    TextAtRaw(dl, F.hero, ss, ImVec2(b0.x + 16 * S + bsz.x, b0.y + 32 * S + bsz.y - MeasureRaw(F.hero, ss, msTxt.c_str()).y - 2 * S), run ? C_WHITE : C_DIM, msTxt.c_str());
+    if (!msTxt.empty())
+        TextAtRaw(dl, F.hero, ss, ImVec2(b0.x + 16 * S + bsz.x, b0.y + 32 * S + bsz.y - MeasureRaw(F.hero, ss, msTxt.c_str()).y - 2 * S), run ? C_WHITE : C_DIM, msTxt.c_str());
     // controls, right of the preview
     ImGui::SetCursorScreenPos(ImVec2(p.x + pw + 20 * S, p.y + 14 * S));
     ImGui::BeginGroup();
@@ -636,6 +649,10 @@ static void SpeedrunCard(Config& c) {
     SliderRow("Size", &x.scale, 0.7f, 1.8f, "%.1fx", 130);
     SliderRowInt("Opacity", &x.opacity, 20, 100, "%d%%", 130, 320);
     ToggleRow("Key reminder", "Shows the start and reset keys under the time while it isn't running.", &x.hints);
+    if (x.mode == 1) {
+        ToggleRow("Pop up when time's up", "Hide the timer while it counts down and it comes back on screen at 0:00.", &x.popUp);
+        ToggleRow("Sound when time's up", "Plays the Windows notification sound at 0:00.", &x.sound);
+    }
     EndCard();
 }
 
