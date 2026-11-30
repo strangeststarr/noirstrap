@@ -614,7 +614,7 @@ static void SpeedrunCard(Config& c) {
     ImVec2 b0(p.x + 14 * S, p.y + 14 * S), b1(p.x + pw - 14 * S, p.y + ph - 14 * S);
     dl->AddRectFilled(b0, b1, A(IM_COL32(6, 6, 6, 220)), 12 * S);
     dl->AddRect(b0, b1, A(IM_COL32(255, 255, 255, run || done ? 110 : 60)), 12 * S, 0, 1 * S);
-    TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b0.x + 14 * S, b0.y + 12 * S), C_DIM, cd ? "T I M E R" : "S P E E D R U N");
+    TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b0.x + 14 * S, b0.y + 12 * S), C_DIM, cd ? "T I M E R" : "S T O P W A T C H");
     const char* st = T(done ? "TIME'S UP" : run ? "LIVE" : started ? "PAUSED" : "READY");
     ImVec2 sts = MeasureRaw(F.tiny, F.tiny->LegacySize * 0.8f, st);
     TextAtRaw(dl, F.tiny, F.tiny->LegacySize * 0.8f, ImVec2(b1.x - 14 * S - sts.x, b0.y + 12 * S), run || done ? C_WHITE : C_DIM, st);
@@ -633,7 +633,7 @@ static void SpeedrunCard(Config& c) {
     ImGui::BeginGroup();
     if (Button(run ? "Pause" : started ? "Resume" : "Start", ImVec2(120 * S, 40 * S), Btn::Primary)) speedrun::StartPause();   // buttons can still resume
     ImGui::SameLine(0, 8 * S);
-    if (Button("Reset", ImVec2(100 * S, 40 * S), Btn::Ghost, started)) speedrun::Reset();
+    if (Button(done ? "Stop alarm" : "Reset", ImVec2(100 * S, 40 * S), done ? Btn::Primary : Btn::Ghost, started)) speedrun::Reset();
     ImGui::Dummy(ImVec2(0, 2 * S));
     if (Button(speedrun::Shown() ? "Hide in game" : "Show in game", ImVec2(228 * S, 36 * S), Btn::Subtle)) speedrun::ToggleShown();
     ImGui::EndGroup();
@@ -650,8 +650,7 @@ static void SpeedrunCard(Config& c) {
     SliderRowInt("Opacity", &x.opacity, 20, 100, "%d%%", 130, 320);
     ToggleRow("Key reminder", "Shows the start and reset keys under the time while it isn't running.", &x.hints);
     if (x.mode == 1) {
-        ToggleRow("Pop up when time's up", "Hide the timer while it counts down and it comes back on screen at 0:00.", &x.popUp);
-        ToggleRow("Sound when time's up", "Plays the Windows notification sound at 0:00.", &x.sound);
+        ToggleRow("Alarm when time's up", "A loud beeping that keeps going until you stop it. The timer always comes back on screen at 0:00 and flashes, with a frame around Roblox.", &x.sound);
     }
     EndCard();
 }

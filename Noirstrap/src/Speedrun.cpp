@@ -10,6 +10,8 @@
 #include <cmath>
 #include <vector>
 #include <windowsx.h>
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
 #include <objidl.h>
 namespace Gdiplus { using std::min; using std::max; }
 #include <gdiplus.h>
@@ -35,6 +37,43 @@ static long long Qpc() { LARGE_INTEGER v; QueryPerformanceCounter(&v); return v.
 static long long Freq() { static long long f = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v.QuadPart; }(); return f; }
 static void Wake() { if (g_wake) SetEvent(g_wake); }
 
+// ------------------------------------------------------------------ alarm
+// Made here instead of a Windows sound so it can't be mistaken for a notification:
+// four sharp beeps alternating high/low, a short gap, looped until the timer is stopped.
+static std::vector<uint8_t> g_wav;
+static std::atomic<bool> g_ringing{false};
+static void BuildAlarm() {
+    if (!g_wav.empty()) return;
+    const int rate = 22050;
+    std::vector<int16_t> s;
+    auto tone = [&](double hz, double sec) {
+        int n = (int)(rate * sec);
+        for (int i = 0; i < n; ++i) {
+            double t = (double)i / rate, env = std::min({ 1.0, i / 60.0, (n - i) / 60.0 });
+            double v = std::sin(6.2831853 * hz * t);
+            v = v > 0 ? 1 : -1;                                   // square: harsh on purpose
+            s.push_back((int16_t)(v * env * 0.55 * 32767));
+        }
+    };
+    auto gap = [&](double sec) { s.insert(s.end(), (size_t)(rate * sec), 0); };
+    for (int i = 0; i < 4; ++i) { tone(i % 2 ? 1900 : 2600, 0.09); gap(0.05); }
+    gap(0.38);
+    uint32_t data = (uint32_t)(s.size() * 2);
+    auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) g_wav.push_back((uint8_t)(v >> (8 * i))); };
+    auto u16 = [&](uint16_t v) { g_wav.push_back((uint8_t)v); g_wav.push_back((uint8_t)(v >> 8)); };
+    auto tag = [&](const char* t) { g_wav.insert(g_wav.end(), t, t + 4); };
+    tag("RIFF"); u32(36 + data); tag("WAVE");
+    tag("fmt "); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
+    tag("data"); u32(data);
+    const uint8_t* p = (const uint8_t*)s.data(); g_wav.insert(g_wav.end(), p, p + data);
+}
+static void Ring() {
+    BuildAlarm();
+    if (!g_ringing.exchange(true)) PlaySoundW((LPCWSTR)g_wav.data(), nullptr, SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT);
+}
+static void Silence() { if (g_ringing.exchange(false)) PlaySoundW(nullptr, nullptr, 0); }
+static bool Blink(uint64_t doneAt) { return (GetTickCount64() - doneAt) % 660 < 360; }
+
 void ToggleShown() { g_shown = !g_shown; Wake(); }
 bool Shown() { return g_shown; }
 
@@ -56,6 +95,7 @@ void Cycle() {
 
 void Reset() {
     { std::lock_guard lk(g_mx); g_acc = 0; g_running = false; g_doneAt = 0; }
+    Silence();
     Wake();
 }
 
@@ -75,7 +115,7 @@ void Display(const SpeedrunCfg& c, double elapsed, std::string& big, std::string
     big = full.substr(0, dot); tail = full.substr(dot);
 }
 
-// Countdown reached 0: stop on 0:00, pop the panel back up if it was hidden, chime.
+// Countdown reached 0: stop on 0:00, bring the panel back, ring until it is stopped (F1, a click, Reset).
 static void CheckDone(const SpeedrunCfg& c) {
     if (c.mode != 1) return;
     {
@@ -86,8 +126,8 @@ static void CheckDone(const SpeedrunCfg& c) {
         g_acc = len; g_running = false; g_doneAt = GetTickCount64();
     }
     util::Log("timer: countdown finished");
-    if (c.popUp) g_shown = true;
-    if (c.sound) MessageBeep(MB_ICONASTERISK);
+    g_shown = true;   // always comes back on screen: you are meant to notice
+    if (c.sound) Ring();
 }
 
 double Seconds() {
@@ -157,11 +197,11 @@ static void Render(const SpeedrunCfg& c, const RECT& area, float k, double sec, 
     const bool countdown = c.mode == 1;
     uint64_t doneAt; { std::lock_guard lk(g_mx); doneAt = g_doneAt; }
     const bool done = countdown && doneAt;
-    // first 10 s after it ends: the panel pulses
-    const float flash = done && GetTickCount64() - doneAt < 10000 ? 0.5f + 0.5f * std::cos((float)((GetTickCount64() - doneAt) % 900) / 900.f * 6.2832f) : 0.f;
+    // until it's stopped the panel flashes: solid white with black text, then back, about 1.5x a second
+    const bool inv = done && Blink(doneAt);
     const bool started = running || sec > 0;
     const bool tray = countdown && g_tray;
-    const bool hint = c.hints && !running && !tray;
+    const bool hint = done || (c.hints && !running && !tray);
     g_hits.clear();
 
     HDC screen = GetDC(nullptr);
@@ -176,7 +216,8 @@ static void Render(const SpeedrunCfg& c, const RECT& area, float k, double sec, 
         if (!msTxt.empty()) mg.MeasureString(msTxt.c_str(), -1, &fSmall, PointF(0, 0), &sf, &sb);
     }
     std::wstring hintTxt;
-    if (hint) {
+    if (done) hintTxt = util::Widen(std::string(RunKeyName(c.runKey)) + "  " + lang::T("or click to stop"));
+    else if (hint) {
         std::string h = std::string(RunKeyName(c.runKey)) + "  " + lang::T(started ? "reset" : "start");
         hintTxt = util::Widen(h);
     }
@@ -204,10 +245,11 @@ static void Render(const SpeedrunCfg& c, const RECT& area, float k, double sec, 
         g.Clear(Color(0, 0, 0, 0));
         BYTE a = (BYTE)std::clamp(c.opacity * 255 / 100, 40, 255);
         GraphicsPath bg; RoundRect(bg, 0.5f, 0.5f, W - 1.f, H - 1.f, 12 * k);
-        SolidBrush bgb(Color(a, (BYTE)(6 + 40 * flash), (BYTE)(6 + 40 * flash), (BYTE)(6 + 40 * flash))); g.FillPath(&bgb, &bg);
-        Pen border(Color(done ? (BYTE)(120 + 135 * flash) : (BYTE)std::min<int>(a, running ? 110 : 60), 255, 255, 255), done ? 1.5f * k : 1.f); g.DrawPath(&border, &bg);
+        SolidBrush bgb(inv ? Color(255, 250, 250, 250) : Color(done ? 255 : a, 6, 6, 6)); g.FillPath(&bgb, &bg);
+        Pen border(Color(done ? 255 : (BYTE)std::min<int>(a, running ? 110 : 60), 255, 255, 255), done ? 2.5f * k : 1.f); g.DrawPath(&border, &bg);
 
-        SolidBrush white(Color(255, 250, 250, 250)), dim(Color(255, 150, 150, 150)), faint(Color(255, 95, 95, 95));
+        SolidBrush white(inv ? Color(255, 8, 8, 8) : Color(255, 250, 250, 250)), dim(inv ? Color(255, 60, 60, 60) : Color(255, 150, 150, 150)),
+                   faint(inv ? Color(255, 40, 40, 40) : done ? Color(255, 200, 200, 200) : Color(255, 95, 95, 95));
         float y = pad;
         // title: click to swap stopwatch <-> timer
         const wchar_t* title = countdown ? L"T I M E R" : L"S T O P W A T C H";
@@ -322,6 +364,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_LBUTTONDOWN: {
         float x = (float)GET_X_LPARAM(l), y = (float)GET_Y_LPARAM(l);
+        if (Done()) { Reset(); return 0; }   // time's up: any click on the panel stops the alarm
         int id = HitAt(x, y);
         if (id == kLabel) {
             {
@@ -352,14 +395,40 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
+// Time's up: a thick white frame blinks around the edges of the Roblox window, in step with the panel.
+// Four thin click-through strips, so the game itself stays playable and untouched.
+static HWND g_edge[4] = {};
+static LRESULT CALLBACK EdgeProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    return DefWindowProcW(h, m, w, l);
+}
+static void ShowEdges(const RECT* area, float dpi, bool on) {
+    for (int i = 0; i < 4; ++i) {
+        if (!g_edge[i]) continue;
+        if (!area) { ShowWindow(g_edge[i], SW_HIDE); continue; }
+        int t = std::max(4, (int)(7 * dpi)), x = area->left, y = area->top, w = area->right - x, hgt = area->bottom - y;
+        RECT r = i == 0 ? RECT{ x, y, x + w, y + t } : i == 1 ? RECT{ x, y + hgt - t, x + w, y + hgt }
+               : i == 2 ? RECT{ x, y, x + t, y + hgt } : RECT{ x + w - t, y, x + w, y + hgt };
+        SetLayeredWindowAttributes(g_edge[i], 0, on ? 255 : 0, LWA_ALPHA);
+        SetWindowPos(g_edge[i], HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
 static void Thread() {
     ULONG_PTR tok; GdiplusStartupInput gsi; GdiplusStartup(&tok, &gsi, nullptr);
     WNDCLASSW wc{}; wc.lpfnWndProc = WndProc; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"NoirSpeedrun";
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
+    WNDCLASSW ec{}; ec.lpfnWndProc = EdgeProc; ec.hInstance = wc.hInstance; ec.lpszClassName = L"NoirTimerEdge";
+    ec.hbrBackground = (HBRUSH)GetStockObject(WHITE_BRUSH);
+    RegisterClassW(&ec);
     g_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                             wc.lpszClassName, L"Noir Stopwatch", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, wc.hInstance, nullptr);
-    bool visible = false;
+    for (auto& e : g_edge)
+        e = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                            ec.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, wc.hInstance, nullptr);
+    bool visible = false, edges = false;
     std::string lastKey;
     while (g_run) {
         MSG msg;
@@ -371,40 +440,52 @@ static void Thread() {
         HWND rbx = nullptr;
         for (auto& r : sysmon::Get().roblox) if (r.pid == pid) rbx = r.hwnd ? r.hwnd : fg;
         if (c.enabled) CheckDone(c);
+        if ((!c.enabled || c.mode != 1) && Done()) Reset();   // turned off or switched to the stopwatch: alarm off
         bool want = c.enabled && g_shown && rbx && !IsIconic(rbx);
         bool running = Running();
         uint64_t doneAt; { std::lock_guard lk(g_mx); doneAt = g_doneAt; }
-        bool flashing = c.mode == 1 && doneAt && GetTickCount64() - doneAt < 10500;
+        bool alarm = c.mode == 1 && doneAt != 0;
         if (want) {
             RECT area; GetClientRect(rbx, &area);
             POINT tl{ area.left, area.top }, br{ area.right, area.bottom };
             ClientToScreen(rbx, &tl); ClientToScreen(rbx, &br);
             area = { tl.x, tl.y, br.x, br.y };
-            float k = GetDpiForWindow(rbx) / 96.f;
-            if (k <= 0) k = 1;
-            k *= std::clamp(c.scale, 0.6f, 2.f);
+            float dpi = GetDpiForWindow(rbx) / 96.f;
+            if (dpi <= 0) dpi = 1;
+            float k = dpi * std::clamp(c.scale, 0.6f, 2.f);
             double sec = Seconds();
             std::string big, tail; Display(c, sec, big, tail);
-            char key[240];
-            snprintf(key, sizeof key, "%ld,%ld,%.3f,%d,%d,%d,%d,%d,%s%s,%d,%d,%d,%d,%d", area.left, area.top, k, c.opacity, c.runKey, c.hints, c.mode, running,
-                     big.c_str(), tail.c_str(), doneAt != 0, g_hover, g_tray, g_drag, c.minutes);
-            if (flashing || !visible || lastKey != key) { Render(c, area, k, sec, running); lastKey = key; visible = true; }
-        } else if (visible) { ShowWindow(g_wnd, SW_HIDE); visible = false; lastKey.clear(); g_height = 0; }
+            bool blink = alarm && Blink(doneAt);
+            char key[260];
+            snprintf(key, sizeof key, "%ld,%ld,%ld,%ld,%.3f,%d,%d,%d,%d,%d,%s%s,%d,%d,%d,%d,%d,%d", area.left, area.top, area.right, area.bottom, k, c.opacity, c.runKey,
+                     c.hints, c.mode, running, big.c_str(), tail.c_str(), doneAt != 0, blink, g_hover, g_tray, g_drag, c.minutes);
+            if (!visible || lastKey != key) {
+                if (alarm) { ShowEdges(&area, dpi, blink); edges = true; }
+                else if (edges) { ShowEdges(nullptr, 0, false); edges = false; }
+                Render(c, area, k, sec, running);   // after the edges, so the panel stays on top of them
+                lastKey = key; visible = true;
+            }
+        } else if (visible) {
+            ShowWindow(g_wnd, SW_HIDE); visible = false; lastKey.clear(); g_height = 0;
+            if (edges) { ShowEdges(nullptr, 0, false); edges = false; }
+        }
         HANDLE hs[1] = { g_wake };
-        // ~60 fps while the stopwatch runs so the milliseconds roll, or while the finished countdown
-        // pulses; a countdown only changes once a second
-        DWORD wait = visible && (flashing || (running && c.mode == 0)) ? 15 : running ? 50 : 150;
+        // ~60 fps while the stopwatch runs so the milliseconds roll; the alarm blink and a countdown
+        // need far less
+        DWORD wait = visible && running && c.mode == 0 ? 15 : running || alarm ? 40 : 150;
         MsgWaitForMultipleObjects(1, hs, FALSE, wait, QS_ALLINPUT);
     }
+    Silence();
+    for (auto& e : g_edge) { if (e) DestroyWindow(e); e = nullptr; }
     DestroyWindow(g_wnd); g_wnd = nullptr;
     GdiplusShutdown(tok);
 }
 
 void TestShot(const wchar_t* path, double sec, bool running, int runKey, int mode) {
     ULONG_PTR tok; GdiplusStartupInput gsi; GdiplusStartup(&tok, &gsi, nullptr);
-    SpeedrunCfg c; c.runKey = runKey; c.mode = mode == 2 ? 1 : mode;
+    SpeedrunCfg c; c.runKey = runKey; c.mode = mode >= 2 ? 1 : mode;
     if (mode == 2) { g_tray = true; c.minutes = 40; }   // 2: the timer with its length tray open
-    if (c.mode == 1 && sec >= Length(c)) g_doneAt = GetTickCount64() - 1;   // brightest point of the pulse
+    if (c.mode == 1 && sec >= Length(c)) g_doneAt = GetTickCount64() - (mode == 3 ? 400 : 1);   // time's up: 3 = the dark half of the blink
     Render(c, RECT{}, 1.f, sec, running, path);
     GdiplusShutdown(tok);
 }
