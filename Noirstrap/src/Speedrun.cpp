@@ -39,25 +39,26 @@ static void Wake() { if (g_wake) SetEvent(g_wake); }
 
 // ------------------------------------------------------------------ alarm
 // Made here instead of a Windows sound so it can't be mistaken for a notification:
-// four sharp beeps alternating high/low, a short gap, looped until the timer is stopped.
+// a soft three-note chime (like a bell, rising), a pause, looped until the timer is stopped.
 static std::vector<uint8_t> g_wav;
 static std::atomic<bool> g_ringing{false};
 static void BuildAlarm() {
     if (!g_wav.empty()) return;
     const int rate = 22050;
     std::vector<int16_t> s;
+    // a bell note: quick soft attack, then it rings out. Sine plus a quiet octave, nothing sharp.
     auto tone = [&](double hz, double sec) {
         int n = (int)(rate * sec);
         for (int i = 0; i < n; ++i) {
-            double t = (double)i / rate, env = std::min({ 1.0, i / 60.0, (n - i) / 60.0 });
-            double v = std::sin(6.2831853 * hz * t);
-            v = v > 0 ? 1 : -1;                                   // square: harsh on purpose
-            s.push_back((int16_t)(v * env * 0.55 * 32767));
+            double t = (double)i / rate;
+            double env = std::min(1.0, t / 0.012) * std::exp(-t * 5.0) * std::min(1.0, (n - i) / 200.0);
+            double v = 0.8 * std::sin(6.2831853 * hz * t) + 0.2 * std::sin(6.2831853 * hz * 2 * t);
+            s.push_back((int16_t)(v * env * 0.32 * 32767));
         }
     };
     auto gap = [&](double sec) { s.insert(s.end(), (size_t)(rate * sec), 0); };
-    for (int i = 0; i < 4; ++i) { tone(i % 2 ? 1900 : 2600, 0.09); gap(0.05); }
-    gap(0.38);
+    tone(784, 0.32); tone(988, 0.32); tone(1175, 0.7);   // G5 B5 D6
+    gap(0.8);
     uint32_t data = (uint32_t)(s.size() * 2);
     auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) g_wav.push_back((uint8_t)(v >> (8 * i))); };
     auto u16 = [&](uint16_t v) { g_wav.push_back((uint8_t)v); g_wav.push_back((uint8_t)(v >> 8)); };

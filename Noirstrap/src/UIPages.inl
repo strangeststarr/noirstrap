@@ -650,7 +650,7 @@ static void SpeedrunCard(Config& c) {
     SliderRowInt("Opacity", &x.opacity, 20, 100, "%d%%", 130, 320);
     ToggleRow("Key reminder", "Shows the start and reset keys under the time while it isn't running.", &x.hints);
     if (x.mode == 1) {
-        ToggleRow("Alarm when time's up", "A loud beeping that keeps going until you stop it. The timer always comes back on screen at 0:00 and flashes, with a frame around Roblox.", &x.sound);
+        ToggleRow("Alarm when time's up", "A chime that keeps repeating until you stop it. The timer always comes back on screen at 0:00 and flashes, with a frame around Roblox.", &x.sound);
     }
     EndCard();
 }

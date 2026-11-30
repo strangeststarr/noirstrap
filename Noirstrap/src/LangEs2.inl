@@ -328,7 +328,7 @@
     { "Sound when time's up", "Sonido al terminar" },
     { "Plays the Windows notification sound at 0:00.", "Suena la notificación de Windows en 0:00." },
     { "or click to stop", "o clic para parar" }, { "Stop alarm", "Parar alarma" }, { "Alarm when time's up", "Alarma al acabar" },
-    { "A loud beeping that keeps going until you stop it. The timer always comes back on screen at 0:00 and flashes, with a frame around Roblox.", "Un pitido fuerte que no para hasta que lo detengas. El temporizador siempre vuelve a la pantalla en 0:00 y parpadea, con un marco alrededor de Roblox." },
+    { "A chime that keeps repeating until you stop it. The timer always comes back on screen at 0:00 and flashes, with a frame around Roblox.", "Un aviso que se repite hasta que lo detengas. El temporizador siempre vuelve a la pantalla en 0:00 y parpadea, con un marco alrededor de Roblox." },
     // ---- clip editor
     { "Edit clip", "Editar clip" }, { "Edit", "Editar" }, { "Back to clips", "Volver a los clips" },
     { "Drag the white handles to keep only the part you want, then save it.", "Arrastra los bordes blancos para quedarte solo con la parte que quieres y guárdala." },
