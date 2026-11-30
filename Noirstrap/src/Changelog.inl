@@ -10,6 +10,7 @@ static const ChangeLine kV253[] = {
     { 0, "In game, click its title to switch between stopwatch and timer, and SET to change the length.", "En el juego, haz clic en su título para cambiar entre cronómetro y cuenta atrás, y en SET para cambiar la duración." },
     { 0, "Edit your replays in the app: watch them, cut them down, and save a copy small enough for Discord.", "Edita tus repeticiones en la app: míralas, recórtalas y guarda una copia lo bastante pequeña para Discord." },
     { 0, "Anti-AFK can keep your other clients awake too, with a quick tap every few minutes.", "El anti-AFK también puede mantener despiertos tus otros clientes, con un toque rápido cada pocos minutos." },
+    { 2, "Instant replay no longer starts over when you switch clients. It follows you to the client you're in, so a clip can cut from one to the other, and anti-AFK hopping between clients doesn't move it.", "La repetición ya no empieza de cero al cambiar de cliente. Te sigue al cliente en el que estás, así que un clip puede pasar de uno a otro, y el anti-AFK al saltar entre clientes no la mueve." },
     { 1, "The replay key option that used Alt + R is now Alt + V.", "La opción de tecla de repetición que usaba Alt + R ahora es Alt + V." },
 };
 static const ChangeLine kV252[] = {

@@ -7,6 +7,7 @@
 #include "Config.h"
 #include "SysMonitor.h"
 #include "Games.h"
+#include "AntiAfk.h"
 #include "Card.h"
 #include "Lang.h"
 #include "Util.h"
@@ -102,7 +103,9 @@ std::filesystem::path Folder() {
 struct Recorder {
     // settings this session was built for
     int fps = 60, quality = 1, audioMode = 1, seconds = 30;
-    HWND target = nullptr; DWORD pid = 0;
+    HWND target = nullptr; std::atomic<DWORD> pid{0};
+    std::atomic<HWND> swapTo{nullptr};      // you went to another client: film that one from now on (same buffer)
+    std::mutex capMx;                       // held while the capture source is swapped
 
     // D3D
     com_ptr<ID3D11Device> dev;
@@ -191,6 +194,8 @@ template <class T> static com_ptr<T> SurfaceTexture(const winrt::Windows::Graphi
 }
 
 static void OnFrame(Recorder& r) {
+    std::unique_lock cl(r.capMx, std::try_to_lock);   // mid-swap: skip, the swap pulls the next frame itself
+    if (!cl || !r.pool) return;
     auto frame = r.pool.TryGetNextFrame();
     if (!frame) return;
     auto cs = frame.ContentSize();
@@ -733,6 +738,16 @@ static void RecLoop(Recorder* r) {
     int64_t nextFrame = Qpc100ns();
     int64_t frameNo = 0;
     while (r->run) {
+        // you switched clients: keep the same encoder and buffer, just film the other window from here on,
+        // so a clip that spans the switch plays like a cut from one POV to the other
+        if (HWND sw = r->swapTo.exchange(nullptr); sw && sw != r->target) {
+            bool ok;
+            { std::lock_guard cl(r->capMx); StopCapture(*r); ok = StartCapture(*r, sw, nullptr); }
+            if (!ok) { fail(r->error); break; }
+            r->target = sw;
+            util::Log("replay: now filming another client (buffer kept)");
+            try { OnFrame(*r); } catch (...) {}
+        }
         if (r->async && r->encEvents) {
             for (;;) {
                 com_ptr<IMFMediaEvent> ev;
@@ -945,6 +960,9 @@ void Update() {
         for (auto& r : s.roblox) if (r.hwnd == g_target && IsWindow(g_target)) { want = r.hwnd; wantPid = r.pid; }
         if (!want) for (auto& r : s.roblox) if (r.hwnd) { want = r.hwnd; wantPid = r.pid; break; }
     }
+    // anti-AFK hopping to your other clients for a second isn't you switching: keep filming yours
+    if (afk::Visiting() && g_target && IsWindow(g_target))
+        for (auto& r : s.roblox) if (r.hwnd == g_target) { want = r.hwnd; wantPid = r.pid; }
 
     bool running;
     { std::lock_guard lk(g_recMx); running = g_rec != nullptr; }
@@ -959,7 +977,12 @@ void Update() {
         StopRecorder(); running = false;
         g_retryAt = GetTickCount64() + 15000;
     }
-    if (running && (want != g_target || settingsChanged)) { StopRecorder(); running = false; }
+    if (running && settingsChanged) { StopRecorder(); running = false; }
+    if (running && want != g_target) {   // another client: same recording, it just films that one now
+        std::lock_guard lk(g_recMx);
+        if (g_rec) { g_rec->pid = wantPid; g_rec->swapTo = want; }
+        g_target = want;
+    }
     if (!running && GetTickCount64() >= g_retryAt) {
         g_target = want;
         g_applied = c; g_haveApplied = true;
@@ -999,7 +1022,8 @@ std::vector<Clip> Clips() {
 // Test window: a layered window (its picture is handed to Windows as a bitmap, so it exists even far
 // off-screen), animated, never activated: a test never touches what's on screen.
 static void PaintTest(HWND h, int f) {
-    const int W = 1600, H = 900;
+    const bool second = GetWindowLongPtrW(h, GWLP_USERDATA) == 2;   // the "other client": dark red, smaller
+    const int W = second ? 1280 : 1600, H = second ? 1000 : 900;
     HDC scr = GetDC(nullptr), mem = CreateCompatibleDC(scr);
     BITMAPINFO bi{}; bi.bmiHeader = { sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB };
     void* bits = nullptr;
@@ -1010,7 +1034,7 @@ static void PaintTest(HWND h, int f) {
         for (int x = 0; x < W; ++x) {
             int r = (x * 255 / W), g = (y * 255 / H), b = ((x + y + f * 6) % 255);
             bool box = x > (f * 8) % (W - 200) && x < (f * 8) % (W - 200) + 200 && y > 300 && y < 500;
-            px[y * W + x] = box ? 0xFFFFFFFF : (0xFF000000u | (r << 16) | (g << 8) | b);
+            px[y * W + x] = box ? 0xFFFFFFFF : second ? 0xFF900000u : (0xFF000000u | (r << 16) | (g << 8) | b);
         }
     POINT dst{ 32000, 32000 }, src{ 0, 0 }; SIZE sz{ W, H };
     BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
@@ -1032,12 +1056,21 @@ void SelfTest(double seconds, const std::wstring& out) {
     PaintTest(wnd, 0);
     ShowWindow(wnd, SW_SHOWNOACTIVATE);
     SetTimer(wnd, 1, 16, nullptr);
+    // a second "client" window: halfway through, the recording switches to it (as if you tabbed over)
+    HWND wnd2 = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"Replay test 2", WS_POPUP,
+                                32000, 32000, 1280, 1000, nullptr, nullptr, wc.hInstance, nullptr);
+    SetWindowLongPtrW(wnd2, GWLP_USERDATA, 2);
+    PaintTest(wnd2, 0);
+    ShowWindow(wnd2, SW_SHOWNOACTIVATE);
+    SetTimer(wnd2, 1, 16, nullptr);
     util::Log("replay-test: off-screen test window, audio = this process (silence)");
     ReplayCfg c; c.enabled = true; c.seconds = (int)seconds + 2; c.quality = 1; c.fps = 60; c.audio = 1;
     StartRecorder(wnd, GetCurrentProcessId(), c);
     uint64_t end = GetTickCount64() + (uint64_t)(seconds * 1000) + 800;
+    uint64_t half = GetTickCount64() + (uint64_t)(seconds * 500) + 400; bool swapped = false;
     while (GetTickCount64() < end) {
         MSG m; while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        if (!swapped && GetTickCount64() >= half) { swapped = true; std::lock_guard lk(g_recMx); if (g_rec) g_rec->swapTo = wnd2; util::Log("replay-test: switching to window 2"); }
         Sleep(5);
     }
     size_t nv, na; { std::lock_guard lk(g_bufMx); nv = g_vid.size(); na = g_aud.size(); }
@@ -1078,7 +1111,7 @@ void SelfTest(double seconds, const std::wstring& out) {
     std::error_code ec;
     util::Log("replay-test: save %s (%.1f s, %llu bytes) %s", ok ? "ok" : "FAILED", got, ok ? (unsigned long long)fs::file_size(out, ec) : 0ULL, err.c_str());
     StopRecorder();
-    DestroyWindow(wnd);
+    DestroyWindow(wnd); DestroyWindow(wnd2);
     if (!ok) return;
     // read it back: stream info, frame count, and the middle frame as a BMP next to it
     MFStartup(MF_VERSION, MFSTARTUP_LITE);
@@ -1095,22 +1128,22 @@ void SelfTest(double seconds, const std::wstring& out) {
             com_ptr<IMFMediaType> aud; bool hasAudio = SUCCEEDED(rd->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, aud.put()));
             com_ptr<IMFMediaType> cur; rd->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, cur.put());
             UINT32 w = 0, h = 0; MFGetAttributeSize(cur.get(), MF_MT_FRAME_SIZE, &w, &h);
-            int frames = 0; bool saved = false;
+            int frames = 0, saved = 0;
             for (;;) {
                 DWORD fl = 0; LONGLONG ts = 0; com_ptr<IMFSample> smp;
                 if (FAILED(rd->ReadSample((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &fl, &ts, smp.put())) || (fl & MF_SOURCE_READERF_ENDOFSTREAM)) break;
                 if (!smp) continue;
                 ++frames;
-                if (!saved && ts >= (LONGLONG)(dur.uhVal.QuadPart / 2)) {
+                if (saved < 2 && ts >= (LONGLONG)(dur.uhVal.QuadPart * (saved ? 3 : 1) / 4)) {
                     com_ptr<IMFMediaBuffer> b; smp->ConvertToContiguousBuffer(b.put());
                     BYTE* px = nullptr; DWORD len = 0; b->Lock(&px, nullptr, &len);
                     BITMAPFILEHEADER fh{}; BITMAPINFOHEADER ih{ sizeof ih, (LONG)w, -(LONG)h, 1, 32, BI_RGB };
                     fh.bfType = 0x4D42; fh.bfOffBits = sizeof fh + sizeof ih; fh.bfSize = fh.bfOffBits + w * h * 4;
                     std::string bmp((const char*)&fh, sizeof fh); bmp.append((const char*)&ih, sizeof ih); bmp.append((const char*)px, std::min<DWORD>(len, w * h * 4));
                     b->Unlock();
-                    fs::path bp = out; bp.replace_extension(L".bmp");
+                    fs::path bp = out; bp.replace_extension(saved ? L".late.bmp" : L".early.bmp");
                     util::WriteFileBytes(bp, bmp);
-                    saved = true;
+                    ++saved;
                 }
             }
             util::Log("replay-test: read back %ux%u, %.2f s, %d frames, audio=%d", w, h, dur.uhVal.QuadPart / 1e7, frames, hasAudio);

@@ -23,5 +23,6 @@ HWND Target();
 void PreviewBadge(const std::wstring& png);   // test: the on-screen badge, rendered to a PNG
 int SecondsToNudge();        // Background: seconds until the next nudge (-1 otherwise)
 bool WaitingForQuiet();      // Background: a nudge is due but you're busy, so it waits
+bool Visiting();             // it brought a client up for a moment (nudge / other clients), or did so in the last second
 
 }

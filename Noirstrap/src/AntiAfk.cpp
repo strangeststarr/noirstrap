@@ -212,9 +212,19 @@ static DWORD HoldFor(const AfkCfg& cfg, HWND w, bool main) {
     return (DWORD)(std::clamp(s, 0.05f, 10.f) * 1000);
 }
 
+// While a nudge or a visit to the other clients has focus moved around (plus a second after),
+// so the instant replay keeps filming your client instead of following the hop.
+static std::atomic<uint64_t> g_visitUntil{ 0 };
+struct VisitMark {
+    VisitMark() { g_visitUntil = UINT64_MAX; }
+    ~VisitMark() { g_visitUntil = GetTickCount64() + 1500; }
+};
+bool Visiting() { return GetTickCount64() < g_visitUntil.load(); }
+
 static bool Nudge(const AfkCfg& cfg, Held& held) {
     HWND t = g_target.load(), prev = GetForegroundWindow();
     if (!t || !IsWindow(t)) return false;
+    VisitMark vm;
     if (IsIconic(t)) ShowWindow(t, SW_RESTORE);
     SwitchToThisWindow(t, TRUE);
     if (!WaitFront(t, 500)) { util::Log("anti-afk: nudge couldn't bring the window up"); return false; }
@@ -275,6 +285,7 @@ static void TapOthers(const AfkCfg& cfg, Held& held) {
     HWND main = g_target.load(), prev = GetForegroundWindow();
     auto others = OtherClients(main);
     if (others.empty()) return;
+    VisitMark vm;
     held.ReleaseAll();
     int done = 0;
     for (HWND o : others) {
