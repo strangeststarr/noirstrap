@@ -91,7 +91,7 @@ static const ChangeLine kV100[] = {
 
 #define NS_REL(v, y, m, d, en, es, arr) { v, y, m, d, en, es, arr, (int)(sizeof arr / sizeof arr[0]) }
 static const Release kReleases[] = {
-    NS_REL("2.5.3", 2026, 11, 29, "Rejoin", "Volver", kV253),
+    NS_REL("2.5.3", 2026, 11, 30, "Rejoin", "Volver", kV253),
     NS_REL("2.5.2", 2026, 11, 28, "Neon", "Neón", kV252),
     NS_REL("2.5.0", 2026, 11, 28, "Split", "Split", kV250),
     NS_REL("2.4.0", 2026, 11, 28, "Signal", "Señal", kV240),
