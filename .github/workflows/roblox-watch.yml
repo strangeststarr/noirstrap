@@ -1,0 +1,87 @@
+# Every 3 hours: checks Roblox's current release against what Noirstrap's installer expects.
+# - New Roblox version, nothing wrong: a short Discord DM ("Roblox updated, all good").
+# - Something Noirstrap depends on changed: a Discord DM, an issue on this repo, and the run is
+#   marked failed, so GitHub also emails the repo owner. The same problem is only reported once.
+# Discord needs two repository secrets (Settings > Secrets and variables > Actions):
+#   DISCORD_BOT_TOKEN  - the Noirstrap bot's token
+#   DISCORD_USER_ID    - your Discord user ID (the bot DMs only this account)
+# Without them it still opens the issue and GitHub still emails you.
+name: Roblox watch
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      test_message:
+        description: "Send a test DM to check the Discord setup"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare Roblox with Noirstrap
+        run: bash .github/scripts/roblox-watch.sh
+
+      - name: Seen this Roblox version before?
+        id: seen
+        uses: actions/cache/restore@v4
+        with:
+          path: watch-out/version
+          key: roblox-${{ hashFiles('watch-out/version') }}-${{ hashFiles('watch-out/status') }}
+          lookup-only: true
+
+      - name: Open an issue (problems only, once per problem)
+        id: issue
+        if: ${{ hashFiles('watch-out/title') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title=$(cat watch-out/title)
+          if gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[].number' | grep -q .; then
+            echo "already reported"; echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            gh issue create --title "$title" --body-file watch-out/message
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Discord DM
+        if: ${{ steps.seen.outputs.cache-hit != 'true' && steps.issue.outputs.new != 'false' || inputs.test_message }}
+        env:
+          TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          USER_ID: ${{ secrets.DISCORD_USER_ID }}
+          TEST: ${{ inputs.test_message }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$USER_ID" ]; then echo "Discord secrets not set, skipping the DM"; exit 0; fi
+          if [ "$(cat watch-out/status)" = problem ]; then icon="🔴"; else icon="🟢"; fi
+          msg="$icon **Noirstrap · Roblox watch**"$'\n'"$(cat watch-out/message)"
+          [ "$TEST" = "true" ] && msg="🧪 Test message: the Roblox watch can reach you."$'\n\n'"$msg"
+          msg="${msg:0:1900}"$'\n'"<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}>"
+          ch=$(curl -fsS -X POST https://discord.com/api/v10/users/@me/channels \
+                 -H "Authorization: Bot $TOKEN" -H "Content-Type: application/json" \
+                 -d "$(jq -n --arg u "$USER_ID" '{recipient_id:$u}')" | jq -r .id)
+          curl -fsS -X POST "https://discord.com/api/v10/channels/$ch/messages" \
+               -H "Authorization: Bot $TOKEN" -H "Content-Type: application/json" \
+               -d "$(jq -n --arg c "$msg" '{content:$c, allowed_mentions:{parse:[]}}')" > /dev/null
+          echo "DM sent"
+
+      - name: Remember this Roblox version
+        if: ${{ steps.seen.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: watch-out/version
+          key: roblox-${{ hashFiles('watch-out/version') }}-${{ hashFiles('watch-out/status') }}
+
+      - name: Fail the run on a new problem (GitHub emails you)
+        if: ${{ steps.issue.outputs.new == 'true' }}
+        run: |
+          echo "::error::$(head -1 watch-out/message)"
+          exit 1

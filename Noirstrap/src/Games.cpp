@@ -36,6 +36,8 @@ struct Track {
     int64_t lostAt = 0;
     std::string lostReason;
     std::shared_ptr<void> proc;         // kept open so the exit code can be read once it's gone
+    int64_t joinHintAt = 0;             // first sign in the log that it was getting into a game
+    bool joinSeen = false, warned = false;
 };
 static std::map<DWORD, Track> g_tracks;
 static std::set<fs::path> g_claimed;
@@ -154,20 +156,40 @@ static int64_t ProcessStart(DWORD pid) {
     return r;
 }
 
+static int64_t FileCreated(const fs::path& p) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &d)) return 0;
+    return FileTimeToUnix(d.ftCreationTime);
+}
+
+// The client's log: the one created within 90 s of the process. First by Roblox's usual name
+// ("..._Player_..._last.log", time in the name); if Roblox ever renames them, any .log by the
+// time Windows says it was created.
 static fs::path FindLogFor(int64_t started) {
     std::error_code ec;
-    fs::path best; int64_t bestDiff = 90;   // must be within 90 s of the process start
-    for (auto& e : fs::directory_iterator(LogsDir(), ec)) {
-        std::wstring n = e.path().filename().wstring();
-        if (n.find(L"_Player_") == std::wstring::npos || n.find(L"CrashHandler") != std::wstring::npos) continue;
-        if (g_claimed.count(e.path())) continue;
-        int64_t t = LogNameTime(n);
-        if (!t) continue;
-        int64_t diff = t - started;
-        if (diff < -5) continue;
-        if (diff < bestDiff) { bestDiff = diff; best = e.path(); }
+    for (int pass = 0; pass < 2; ++pass) {
+        fs::path best; int64_t bestDiff = 90;   // must be within 90 s of the process start
+        for (auto& e : fs::directory_iterator(LogsDir(), ec)) {
+            std::wstring n = e.path().filename().wstring(), low = n;
+            for (auto& ch : low) ch = towlower(ch);
+            if (low.find(L"crashhandler") != std::wstring::npos || low.find(L"studio") != std::wstring::npos ||
+                low.find(L"install") != std::wstring::npos || low.find(L"bootstrap") != std::wstring::npos) continue;
+            if (pass == 0 && n.find(L"_Player_") == std::wstring::npos) continue;
+            if (pass == 1 && e.path().extension() != L".log") continue;
+            if (g_claimed.count(e.path())) continue;
+            int64_t t = pass == 0 ? LogNameTime(n) : 0;
+            if (!t) t = FileCreated(e.path());
+            if (!t) continue;
+            int64_t diff = t - started;
+            if (diff < -5) continue;
+            if (diff < bestDiff) { bestDiff = diff; best = e.path(); }
+        }
+        if (!best.empty()) {
+            if (pass == 1) util::Log("game: found the client's log by its file time (%s), Roblox may have renamed its logs", util::Narrow(best.filename().wstring()).c_str());
+            return best;
+        }
     }
-    return best;
+    return {};
 }
 
 // Log lines start with "2026-11-26T22:07:44.717Z," (UTC).
@@ -182,44 +204,110 @@ static int64_t LineTime(const std::string& line) {
     return FileTimeToUnix(ft);
 }
 
+// ---------------------------------------------------------------- reading the log
+// These lines are Roblox's own debug output, not a promise: Roblox can reword them in any update.
+// So nothing below depends on one exact sentence. Each event has a few wordings it accepts
+// (case doesn't matter), and the values are picked out by shape (a server id looks like a GUID,
+// an address like 1.2.3.4) rather than by their exact position in the line.
+static std::string Lower(const std::string& s) { std::string r = s; for (auto& ch : r) ch = (char)tolower((unsigned char)ch); return r; }
+static bool HasAny(const std::string& low, std::initializer_list<const char*> words) {
+    for (auto w : words) if (low.find(w) != std::string::npos) return true;
+    return false;
+}
+// first GUID (8-4-4-4-12 hex) in the line
+static std::string FindGuid(const std::string& s) {
+    static const int seg[] = { 8, 4, 4, 4, 12 };
+    for (size_t i = 0; i + 36 <= s.size(); ++i) {
+        size_t p = i; bool ok = true;
+        for (int k = 0; k < 5 && ok; ++k) {
+            for (int n = 0; n < seg[k]; ++n, ++p) if (!isxdigit((unsigned char)s[p])) { ok = false; break; }
+            if (ok && k < 4) { if (s[p] != '-') ok = false; else ++p; }
+        }
+        if (ok && (i == 0 || !isxdigit((unsigned char)s[i - 1]))) return s.substr(i, 36);
+    }
+    return {};
+}
+// the number right after any of the keys ("place 123", "placeid:123", "\"placeId\":123", "placeid=123")
+static uint64_t NumberAfter(const std::string& low, std::initializer_list<const char*> keys) {
+    for (auto k : keys) {
+        size_t p = low.find(k);
+        while (p != std::string::npos) {
+            size_t i = p + strlen(k);
+            while (i < low.size() && i < p + strlen(k) + 3 && (low[i] == ' ' || low[i] == ':' || low[i] == '=' || low[i] == '"')) ++i;
+            if (i < low.size() && isdigit((unsigned char)low[i])) return strtoull(low.c_str() + i, nullptr, 10);
+            p = low.find(k, p + 1);
+        }
+    }
+    return 0;
+}
+// first IPv4 address at or after `from`
+static std::string FindIp(const std::string& s, size_t from = 0) {
+    for (size_t i = from; i < s.size(); ++i) {
+        if (!isdigit((unsigned char)s[i]) || (i > 0 && (isdigit((unsigned char)s[i - 1]) || s[i - 1] == '.'))) continue;
+        size_t p = i; int parts = 0;
+        while (parts < 4) {
+            size_t d = p; while (p < s.size() && isdigit((unsigned char)s[p]) && p - d < 3) ++p;
+            if (p == d) break;
+            ++parts;
+            if (parts < 4) { if (p < s.size() && s[p] == '.') ++p; else break; }
+        }
+        if (parts == 4 && (p >= s.size() || !isdigit((unsigned char)s[p]))) return s.substr(i, p - i);
+    }
+    return {};
+}
+
 enum class Ev { None, Join, Server, Leave, Lost };
+
+static void MarkJoined(Track& t, const std::string& line, const std::string& job, uint64_t place) {
+    Client& g = t.c;
+    g.jobId = job;
+    g.placeId = place;
+    g.universeId = 0;
+    g.serverIp.clear();
+    g.inGame = true;
+    g.joinedAt = LineTime(line);
+    t.lostAt = 0; t.lostReason.clear();
+    t.joinSeen = true;
+}
 
 static Ev ParseLine(Track& t, const std::string& line) {
     Client& g = t.c;
+    std::string low = Lower(line);
+    // signs that a game is being joined that don't depend on the join line itself (for the "Roblox
+    // changed its logs" warning below)
+    if (!t.joinHintAt && HasAny(low, { "launchgame", "ugcexperiencecontroller: join", "join snapshot", "game_join_loadtime", "gamejoinloadtime" })) t.joinHintAt = LineTime(line);
     // [FLog::Output] ! Joining game '<job>' place 2413927524 at 10.33.9.211
-    auto j = line.find("! Joining game '");
-    if (j != std::string::npos) {
-        auto q = line.find('\'', j + 16);
-        auto p = line.find("' place ", j);
-        if (p != std::string::npos) {
-            g.jobId = q != std::string::npos ? line.substr(j + 16, q - (j + 16)) : "";
-            g.placeId = strtoull(line.c_str() + p + 8, nullptr, 10);
-            g.universeId = 0;
-            g.serverIp.clear();
-            g.inGame = true;
-            g.joinedAt = LineTime(line);
-            t.lostAt = 0; t.lostReason.clear();
-            return Ev::Join;
-        }
+    if (HasAny(low, { "joining game", "joining server", "joining place", "join game '" })) {
+        uint64_t place = NumberAfter(low, { "' place", " place ", "placeid", "place id" });
+        if (place) { MarkJoined(t, line, FindGuid(line), place); return Ev::Join; }
         return Ev::None;
     }
     // [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:..., ..., universeid:847722000, ...
-    auto u = line.find("universeid:");
-    if (u != std::string::npos && line.find("game_join_loadtime") != std::string::npos) {
-        g.universeId = strtoull(line.c_str() + u + 11, nullptr, 10);
+    // Also the backup for the join itself: if the line above ever changes, this one still says
+    // you got into a game (and which one).
+    if (HasAny(low, { "universeid", "universe id", "gameid:" }) && HasAny(low, { "game_join", "gamejoin", "join_time", "jointime", "loadtime" })) {
+        uint64_t u = NumberAfter(low, { "universeid", "universe id" });
+        if (!g.inGame) {
+            uint64_t place = NumberAfter(low, { "placeid", "place id" });
+            if (place) { MarkJoined(t, line, "", place); g.universeId = u;   /* no server id here (its GUID is a session id) */ util::Log("game: join seen through the load-time line (the usual join line wasn't there)"); return Ev::Join; }
+        }
+        if (u) g.universeId = u;
         return Ev::None;
     }
     // [FLog::Network] UDMUX Address = 128.116.86.33, Port = 54948 | RCC Server Address = ...
-    auto m = line.find("UDMUX Address = ");
-    if (m != std::string::npos) {
-        auto e = line.find(',', m + 16);
-        g.serverIp = line.substr(m + 16, e == std::string::npos ? std::string::npos : e - (m + 16));
-        return Ev::Server;
+    // (the UDMUX one is the public address; the RCC one is internal, 10.x)
+    if (HasAny(low, { "udmux", "server address", "connecting to server", "connected to server" })) {
+        size_t at = low.find("udmux");
+        std::string ip = FindIp(line, at == std::string::npos ? 0 : at);
+        if (!ip.empty() && ip.rfind("10.", 0) != 0 && ip.rfind("192.168.", 0) != 0 && ip.rfind("127.", 0) != 0) {
+            g.serverIp = ip;
+            return Ev::Server;
+        }
+        return Ev::None;
     }
     // [FLog::Network] Lost connection with reason : <message>
-    auto l = line.find("Lost connection with reason");
-    if (l != std::string::npos) {
-        auto c = line.find(':', l);
+    if (HasAny(low, { "lost connection with reason", "disconnected with reason", "lost connection to server" })) {   // never a bare "connection lost": web requests say that too
+        auto c = line.find(':', low.find("reason") == std::string::npos ? 0 : low.find("reason"));
         t.lostReason = c != std::string::npos ? line.substr(c + 1) : "";
         while (!t.lostReason.empty() && (t.lostReason.front() == ' ')) t.lostReason.erase(0, 1);
         while (!t.lostReason.empty() && (t.lostReason.back() == '\r' || t.lostReason.back() == ' ')) t.lostReason.pop_back();
@@ -227,8 +315,7 @@ static Ev ParseLine(Track& t, const std::string& line) {
         g.inGame = false;
         return Ev::Lost;
     }
-    if (line.find("[FLog::Network] Time to disconnect replication data") != std::string::npos ||
-        line.find("[FLog::SingleSurfaceApp] leaveUGCGameInternal") != std::string::npos) {
+    if (HasAny(low, { "time to disconnect replication data", "leaveugcgame", "leaving game" })) {
         bool was = g.inGame;
         g.inGame = false;
         return was ? Ev::Leave : Ev::None;
@@ -657,6 +744,21 @@ static void Loop() {
                 if (!t.log.empty() && t.c.startedAt > Now() - 20) t.live = true;
             }
             if (!t.log.empty()) TailLog(t, cfg);
+            // Roblox said it was joining a game but none of the join wordings matched: it has most
+            // likely changed its logs. Say so once, instead of the games features quietly doing nothing.
+            if (t.live && t.joinHintAt && !t.joinSeen && !t.warned && Now() - t.joinHintAt > 90) {
+                t.warned = true;
+                static bool once = false;
+                util::Log("game: client %lu joined something but no join line matched, Roblox may have changed its logs", r.pid);
+                if (!once) {
+                    once = true;
+                    card::Spec s; s.kind = card::kInfo;
+                    s.title = lang::T("Noirstrap couldn't tell which game you're in");
+                    s.body = lang::T("Roblox may have changed its logs. Games, rejoin and server info may not work until Noirstrap updates.");
+                    s.seconds = 8;
+                    card::Show(s);
+                }
+            }
         }
         std::vector<Client> crashed;
         for (auto it = g_tracks.begin(); it != g_tracks.end();) {

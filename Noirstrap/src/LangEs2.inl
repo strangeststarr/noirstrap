@@ -382,3 +382,7 @@
     { "Noirstrap update ready", "Actualización de Noirstrap lista" },
     { "installs once Roblox is closed", "se instala cuando cierres Roblox" },
     { "Only the installed copy updates itself", "Solo la copia instalada se actualiza sola" },
+    // ---- Roblox changed something
+    { "Noirstrap couldn't tell which game you're in", "Noirstrap no pudo saber en qué juego estás" },
+    { "Roblox may have changed its logs. Games, rejoin and server info may not work until Noirstrap updates.", "Puede que Roblox haya cambiado sus registros. Juegos, volver a entrar y la info del servidor pueden no funcionar hasta que Noirstrap se actualice." },
+    { "Roblox's files came out incomplete. Roblox may have changed how it's packaged; Noirstrap will need an update.", "Los archivos de Roblox salieron incompletos. Puede que Roblox haya cambiado cómo se empaqueta; Noirstrap necesitará una actualización." },

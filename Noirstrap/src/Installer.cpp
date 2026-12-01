@@ -47,6 +47,28 @@ static const std::map<std::string, std::string> kPackageDirs = {
     {"extracontent-places.zip", "ExtraContent/places/"},
 };
 
+// Where a package goes: the list above first. A package Roblox added since then is placed by
+// Roblox's naming pattern (content-X -> content/X, content-platform-X -> PlatformContent/pc/X,
+// extracontent-X -> ExtraContent/X). Anything else is left out rather than guessed into the
+// main folder, where it could overwrite the game's own files.
+static bool PackageDir(const std::string& name, std::string& dir, bool& guessed) {
+    guessed = false;
+    auto it = kPackageDirs.find(name);
+    if (it != kPackageDirs.end()) { dir = it->second; return true; }
+    std::string low = util::ToLower(name);
+    if (low.size() < 5 || low.compare(low.size() - 4, 4, ".zip") != 0) return false;
+    std::string stem = name.substr(0, name.size() - 4);
+    auto after = [&](const char* prefix) { size_t n = strlen(prefix); return low.rfind(prefix, 0) == 0 && low.size() - 4 > n ? stem.substr(n) : std::string(); };
+    std::string rest;
+    if (!(rest = after("content-platform-")).empty()) dir = "PlatformContent/pc/" + rest + "/";
+    else if (!(rest = after("extracontent-")).empty()) dir = "ExtraContent/" + rest + "/";
+    else if (!(rest = after("content-")).empty()) dir = "content/" + rest + "/";
+    else return false;
+    if (rest.find("..") != std::string::npos || rest.find_first_of("/\:") != std::string::npos) return false;
+    guessed = true;
+    return true;
+}
+
 static const char* kAppSettings =
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n"
     "<Settings>\r\n"
@@ -244,10 +266,11 @@ Result EnsureLatest(const StatusFn& status) {
                 if (firstErr.empty()) firstErr = "Couldn't download Roblox. Check your internet connection and try again.";
                 failed = true; return;
             }
-            auto it = kPackageDirs.find(p.name);
-            if (it == kPackageDirs.end()) { util::Log("unknown package %s skipped", p.name.c_str()); ++finished; continue; }
+            std::string sub; bool guessed = false;
+            if (!PackageDir(p.name, sub, guessed)) { util::Log("unknown package %s skipped (no folder for it)", p.name.c_str()); ++finished; continue; }
+            if (guessed) util::Log("new package %s: not in Noirstrap's list, placed in %s by its name", p.name.c_str(), sub.c_str());
             std::string zerr;
-            if (!zip::ExtractAll(data, staging / util::Widen(it->second), zerr)) {
+            if (!zip::ExtractAll(data, staging / util::Widen(sub), zerr)) {
                 std::lock_guard lk(errMx);
                 util::Log("extract failed (%s): %s", p.name.c_str(), zerr.c_str());
                 if (firstErr.empty()) firstErr = "Couldn't unpack Roblox's files. Check you have ~1 GB free and try again.";
@@ -267,6 +290,17 @@ Result EnsureLatest(const StatusFn& status) {
         Sleep(100);
     }
     for (auto& t : threads) t.join();
+
+    // health check before it's used: the game exe has to be there and look like an exe
+    {
+        std::error_code hec;
+        fs::path exe = staging / L"RobloxPlayerBeta.exe";
+        if (!fs::exists(exe, hec) || fs::file_size(exe, hec) < 1024 * 1024) {
+            util::Log("install check failed: no RobloxPlayerBeta.exe in %s (Roblox may have changed its packages)", version.c_str());
+            failed = true;
+            if (firstErr.empty()) firstErr = "Roblox's files came out incomplete. Roblox may have changed how it's packaged; Noirstrap will need an update.";
+        }
+    }
 
     if (failed || finished < (int)pkgs.size()) {
         r.err = firstErr.empty() ? "Install did not complete." : firstErr;

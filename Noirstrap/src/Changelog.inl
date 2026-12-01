@@ -7,6 +7,7 @@ struct Release { const char* ver; int y, m, d; const char* nameEn; const char* n
 static const ChangeLine kV254[] = {
     { 0, "Noirstrap updates itself now. New versions come from GitHub, are checked against GitHub's fingerprint, and install while Roblox is closed. Settings > About.", "Noirstrap se actualiza solo. Las versiones nuevas vienen de GitHub, se comprueban con la huella de GitHub y se instalan con Roblox cerrado. Ajustes > Acerca de." },
     { 2, "Alt + R only closes your old client once the new one is in the server, so a full server no longer costs you your spot.", "Alt + R solo cierra tu cliente viejo cuando el nuevo ya está en el servidor, así que un servidor lleno ya no te quita el sitio." },
+    { 0, "Harder to break when Roblox updates: new Roblox packages are placed by their name, the install is checked before it's used, and the game is read from Roblox's logs in several ways. If it still can't tell which game you're in, it says so.", "Más difícil de romper cuando Roblox se actualiza: los paquetes nuevos se colocan por su nombre, la instalación se comprueba antes de usarla y el juego se lee de los registros de Roblox de varias formas. Si aun así no sabe en qué juego estás, te avisa." },
     { 2, "Settings saved at the same moment from two places can't corrupt each other any more.", "Los ajustes guardados a la vez desde dos sitios ya no pueden estropearse." },
 };
 static const ChangeLine kV253[] = {
