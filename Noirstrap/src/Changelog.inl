@@ -4,6 +4,9 @@
 struct ChangeLine { int tag; const char* en; const char* es; };
 struct Release { const char* ver; int y, m, d; const char* nameEn; const char* nameEs; const ChangeLine* lines; int count; };
 
+static const ChangeLine kV255[] = {
+    { 0, "First update delivered by Noirstrap's own updater. Nothing else changed.", "Primera actualización instalada por el propio actualizador de Noirstrap. No cambia nada más." },
+};
 static const ChangeLine kV254[] = {
     { 0, "Noirstrap updates itself now. New versions come from GitHub, are checked against GitHub's fingerprint, and install while Roblox is closed. Settings > About.", "Noirstrap se actualiza solo. Las versiones nuevas vienen de GitHub, se comprueban con la huella de GitHub y se instalan con Roblox cerrado. Ajustes > Acerca de." },
     { 2, "Alt + R only closes your old client once the new one is in the server, so a full server no longer costs you your spot.", "Alt + R solo cierra tu cliente viejo cuando el nuevo ya está en el servidor, así que un servidor lleno ya no te quita el sitio." },
@@ -97,6 +100,7 @@ static const ChangeLine kV100[] = {
 
 #define NS_REL(v, y, m, d, en, es, arr) { v, y, m, d, en, es, arr, (int)(sizeof arr / sizeof arr[0]) }
 static const Release kReleases[] = {
+    NS_REL("2.5.5", 2026, 12, 1, "Updater check", "Prueba del actualizador", kV255),
     NS_REL("2.5.4", 2026, 11, 30, "Self-update", "Autoactualización", kV254),
     NS_REL("2.5.3", 2026, 11, 30, "Rejoin", "Volver", kV253),
     NS_REL("2.5.2", 2026, 11, 28, "Neon", "Neón", kV252),
