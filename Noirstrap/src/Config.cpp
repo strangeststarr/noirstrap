@@ -21,12 +21,12 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(GamesCfg, serverCard, autoReconn
 
 // Config has more fields than one NLOHMANN macro takes (63), so the field list is split in two.
 void to_json(json& nlohmann_json_j, const Config& nlohmann_json_t) {
-    NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_TO, profile, crosshair, afk, replay, mods, games, theme, motion, speedrun, showStartMenu, hideOnLaunch, multiInstance, renameWindows, backgroundThrottle, exitWhenIdle, autoUpdate, fpsUnlock, fpsCap, renderer, qualityOverride, qualityLevel, textureQuality, msaa, lowMeshLod, noGrass, graySky, pauseVoxelizer, disableDpiScale, exclusiveFullscreen, stripTextures, forceLowGraphicsSetting, priority, highPerfGpu, overlay, overlayOnlyRoblox, overlayKey, overlayCorner))
+    NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_TO, profile, crosshair, afk, replay, mods, games, theme, motion, speedrun, showStartMenu, hideOnLaunch, multiInstance, renameWindows, backgroundThrottle, exitWhenIdle, autoUpdate, selfUpdate, fpsUnlock, fpsCap, renderer, qualityOverride, qualityLevel, textureQuality, msaa, lowMeshLod, noGrass, graySky, pauseVoxelizer, disableDpiScale, exclusiveFullscreen, stripTextures, forceLowGraphicsSetting, priority, highPerfGpu, overlay, overlayOnlyRoblox, overlayKey, overlayCorner))
     NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_TO, overlayOpacity, overlayScale, ovCpu, ovGpu, ovRam, ovVram, ovTemps, ovRoblox, ovGraph, ovClock, overlayLocked, overlayFx, overlayFy, music, musicLink, musicKey, musicFx, musicFy, filterFx, filterFy, miniFx, miniFy, filtersEnabled, filterOnlyRoblox, filterKey, activeFilter, filters, discordPresence, discordShowGame, customFlags, prevPlayerCmd, prevRobloxCmd, askedDefault))
 }
 void from_json(const json& nlohmann_json_j, Config& nlohmann_json_t) {
     const Config nlohmann_json_default_obj{};
-    NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_FROM_WITH_DEFAULT, profile, crosshair, afk, replay, mods, games, theme, motion, speedrun, showStartMenu, hideOnLaunch, multiInstance, renameWindows, backgroundThrottle, exitWhenIdle, autoUpdate, fpsUnlock, fpsCap, renderer, qualityOverride, qualityLevel, textureQuality, msaa, lowMeshLod, noGrass, graySky, pauseVoxelizer, disableDpiScale, exclusiveFullscreen, stripTextures, forceLowGraphicsSetting, priority, highPerfGpu, overlay, overlayOnlyRoblox, overlayKey, overlayCorner))
+    NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_FROM_WITH_DEFAULT, profile, crosshair, afk, replay, mods, games, theme, motion, speedrun, showStartMenu, hideOnLaunch, multiInstance, renameWindows, backgroundThrottle, exitWhenIdle, autoUpdate, selfUpdate, fpsUnlock, fpsCap, renderer, qualityOverride, qualityLevel, textureQuality, msaa, lowMeshLod, noGrass, graySky, pauseVoxelizer, disableDpiScale, exclusiveFullscreen, stripTextures, forceLowGraphicsSetting, priority, highPerfGpu, overlay, overlayOnlyRoblox, overlayKey, overlayCorner))
     NLOHMANN_JSON_EXPAND(NLOHMANN_JSON_PASTE(NLOHMANN_JSON_FROM_WITH_DEFAULT, overlayOpacity, overlayScale, ovCpu, ovGpu, ovRam, ovVram, ovTemps, ovRoblox, ovGraph, ovClock, overlayLocked, overlayFx, overlayFy, music, musicLink, musicKey, musicFx, musicFy, filterFx, filterFy, miniFx, miniFy, filtersEnabled, filterOnlyRoblox, filterKey, activeFilter, filters, discordPresence, discordShowGame, customFlags, prevPlayerCmd, prevRobloxCmd, askedDefault))
 }
 
@@ -69,7 +69,12 @@ void Load() {
     if (g_cfg.activeFilter < 0 || g_cfg.activeFilter >= (int)g_cfg.filters.size()) g_cfg.activeFilter = 0;
 }
 
+// One save at a time: they all go through the same temporary file, so two at once (the in-game
+// timer slider and the settings window, say) could leave a half-written settings file.
+static std::mutex g_saveMx;
+
 void Save() {
+    std::lock_guard saving(g_saveMx);
     std::string s;
     {
         std::lock_guard lk(g_mx);

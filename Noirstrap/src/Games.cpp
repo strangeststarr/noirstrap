@@ -515,23 +515,31 @@ void RejoinNow() {
     { std::lock_guard lk(config::Mutex()); multiOn = config::Get().multiInstance; }
     std::thread([pid, place, job, multiOn] {
         if (pid && multiOn) {
-            // Hand-off: the new client starts while you keep playing in the old one; the old one
-            // closes once the new window is up (before it joins, so it isn't kicked for "same account").
+            // Hand-off: the new client starts while you keep playing in the old one. The old one only
+            // closes once the new one has actually got into the server ("! Joining game" in its log),
+            // so a full server or a failed join never costs you the spot you're in. (Roblox kicks the
+            // old one for "same account" at that moment anyway; it's closed right after.)
             std::set<DWORD> before;
             for (auto& r : sysmon::Get().roblox) before.insert(r.pid);
             uint64_t t0 = GetTickCount64();
             launcher::ClearError();
             launcher::Queue(PlayUri(place, job));
-            bool up = false;
-            while (GetTickCount64() - t0 < 60000) {
+            DWORD fresh = 0;
+            bool joined = false;
+            while (GetTickCount64() - t0 < 90000) {
                 Sleep(200);
                 if (GetTickCount64() - t0 > 1500 && !launcher::Busy() && !launcher::LastError().empty()) break;   // launch failed
-                for (auto& r : sysmon::Get().roblox)
-                    if (!before.count(r.pid) && r.hwnd && IsWindowVisible(r.hwnd)) up = true;
-                if (up) break;
+                bool freshAlive = false;
+                for (auto& r : sysmon::Get().roblox) {
+                    if (!fresh && !before.count(r.pid)) fresh = r.pid;
+                    if (r.pid == fresh) freshAlive = true;
+                }
+                if (fresh && !freshAlive) break;   // the new client closed (join error, crash)
+                Client gc;
+                if (fresh && ClientFor(fresh, gc) && gc.inGame) { joined = true; break; }
             }
-            if (up) { util::Log("rejoin key: new client is up, closing the old one"); sysmon::Kill(pid); }
-            else util::Log("rejoin key: the new client never showed up, keeping the old one");
+            if (joined) { util::Log("rejoin key: the new client is in the server, closing the old one"); sysmon::Kill(pid); }
+            else util::Log("rejoin key: the new client didn't get in, keeping the old one");
             return;
         }
         if (pid) {

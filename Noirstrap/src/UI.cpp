@@ -15,6 +15,7 @@
 #include "MiniPlayer.h"
 #include "Hotkeys.h"
 #include "Speedrun.h"
+#include "SelfUpdate.h"
 #include "MultiInstance.h"
 #include "Util.h"
 #include "Setup.h"
@@ -1232,6 +1233,20 @@ static void PageSettings(Config& c) {
         ImGui::SetCursorPos(after);
         ImGui::Dummy(ImVec2(0, 2 * S));
     }
+    // updates for Noirstrap itself
+    ToggleRow("Update Noirstrap automatically", "Checks GitHub every few hours. A new version is downloaded, checked against GitHub's fingerprint, and installed while no Roblox is open and this window is closed.", &c.selfUpdate);
+    {
+        auto st = selfupdate::GetState();
+        std::string msg = selfupdate::Message();
+        if (st == selfupdate::State::Downloading) { char b[24]; snprintf(b, sizeof b, "  %d%%", (int)(selfupdate::Progress() * 100)); msg += b; }
+        if (st == selfupdate::State::Ready) msg = Fmt1("Noirstrap %s is ready to install.", selfupdate::Latest());
+        if (!msg.empty()) Text(F.body, st == selfupdate::State::Ready ? C_TEXT : C_DIM, "%s", msg.c_str());
+        if (st == selfupdate::State::Ready) {
+            if (Button("Update now", ImVec2(0, 42 * S), Btn::Primary)) selfupdate::InstallNow();
+        } else if (Button("Check for updates", ImVec2(0, 42 * S), Btn::Ghost, st != selfupdate::State::Checking && st != selfupdate::State::Downloading))
+            selfupdate::InstallNow();   // checks, then installs straight away if there's something new
+    }
+    ImGui::Dummy(ImVec2(0, 4 * S));
     Wrapped(C_DIM, "An unofficial Roblox bootstrapper. Downloads the client straight from Roblox's CDN, needs no account, and never touches your login. Not affiliated with Roblox Corporation.");
     ImGui::Dummy(ImVec2(0, 2 * S));
     Wrapped(C_FAINT, "The fonts in Mods are free fonts from Google Fonts under the SIL Open Font License. Server locations come from ipinfo.io (only the game server's address is sent).");

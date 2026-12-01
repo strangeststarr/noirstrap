@@ -22,6 +22,7 @@
 #include "Card.h"
 #include "Crosshair.h"
 #include "Speedrun.h"
+#include "SelfUpdate.h"
 #include "Replay.h"
 #include "Mods.h"
 #include "Util.h"
@@ -778,7 +779,7 @@ static void UpdateWorker(UpdJob* j, bool ignoreRoblox, int fakeWaitMs) {
     std::lock_guard lk(j->m); j->step = 3; j->done = true;
 }
 
-static int RunUpdater(HINSTANCE hInst, const setup::UpdatePlan& plan, const std::wstring& args, const std::wstring& shots, bool ignoreRoblox, int fakeWaitMs) {
+static int RunUpdater(HINSTANCE hInst, const setup::UpdatePlan& plan, const std::wstring& args, const std::wstring& shots, bool ignoreRoblox, int fakeWaitMs, bool silent = false) {
     config::Load();
     lang::Set(config::Get().profile.lang);
     theme::Apply(config::Get().theme);
@@ -805,7 +806,7 @@ static int RunUpdater(HINSTANCE hInst, const setup::UpdatePlan& plan, const std:
 
     UpdJob job;
     std::thread worker(UpdateWorker, &job, ignoreRoblox, fakeWaitMs);
-    bool ui = CreateDevice(app::g_hwnd);
+    bool ui = !silent && CreateDevice(app::g_hwnd);   // silent: the self-updater, nothing on screen
     if (ui) {
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
@@ -917,6 +918,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     std::string uri = ParseUri(argc, argv, isProtocol);
     bool installOnly = false, openSettings = false, uninstall = false, quiet = false, portable = false;
     std::wstring forwardArgs;   // everything we got, re-quoted, for the installed copy
+    bool silentUpdate = false;  // started by the self-updater: update without showing a window
+    bool selfUpdateTest = false;
     std::wstring selftestLog; std::string handshakeId;
     std::wstring gamesTest, modsPreview, replayOut, modsApplyDir, cardPreview; double replaySecs = 0;
     std::string modsCur, modsFont;
@@ -976,6 +979,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         if (wcscmp(argv[i], L"--card-preview") == 0 && i + 1 < argc) cardPreview = argv[i + 1];
         if (wcscmp(argv[i], L"--mods-apply") == 0 && i + 3 < argc) { modsApplyDir = argv[i + 1]; modsCur = util::Narrow(argv[i + 2]); modsFont = util::Narrow(argv[i + 3]); }
         if (wcscmp(argv[i], L"--replay-test") == 0 && i + 2 < argc) { replaySecs = _wtof(argv[i + 1]); replayOut = argv[i + 2]; }
+        if (wcscmp(argv[i], L"--silent-update") == 0) { silentUpdate = true; continue; }
+        if (wcscmp(argv[i], L"--selfupdate-test") == 0) selfUpdateTest = true;
         forwardArgs += (forwardArgs.empty() ? L"\"" : L" \"") + std::wstring(argv[i]) + L"\"";
     }
     LocalFree(argv);
@@ -1009,6 +1014,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         return 0;
     }
     if (!replayOut.empty()) { config::Load(); replay::SelfTest(replaySecs, replayOut); return 0; }
+    if (selfUpdateTest) { config::Load(); selfupdate::Test(); return 0; }
     if (!extrasTest.empty() && util::Sandboxed()) {   // rewrites settings: sandbox only
         config::Load();
         config::Get().profile.nickname = "BackupTester"; config::Get().afk.mode = 1; config::Save();
@@ -1048,7 +1054,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     // Running a newer exe over an older install updates it (the update screen); an older exe hands over to the newer install.
     if (!installOnly && !portable) {
         setup::UpdatePlan plan = setup::PlanUpdate();
-        if (plan.what == setup::Handover::Update) return RunUpdater(hInst, plan, forwardArgs, updShots, updIgnoreRoblox, updFakeWait);
+        if (plan.what == setup::Handover::Update) return RunUpdater(hInst, plan, forwardArgs, updShots, updIgnoreRoblox, updFakeWait, silentUpdate);
         if (plan.what == setup::Handover::UseInstalled)
             util::Log("setup: the installed Noirstrap (%s) is newer than this exe (%s), using it", plan.from.c_str(), plan.to.c_str());
         if (setup::InstallAndRelaunch(forwardArgs)) return 0;
@@ -1132,6 +1138,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     overlay::Start();
     crosshair::Start();
     speedrun::Start();
+    selfupdate::Start([] { return app::g_hwnd && IsWindowVisible(app::g_hwnd) && !IsIconic(app::g_hwnd); });
     afk::Start();
     filters::Start();
     discord::Start();
@@ -1348,6 +1355,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     afk::Stop();
     crosshair::Stop();
     speedrun::Stop();
+    selfupdate::Stop();
     overlay::Stop();
     games::Stop();
     card::Stop();

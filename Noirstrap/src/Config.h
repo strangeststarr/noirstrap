@@ -145,6 +145,7 @@ struct Config {
     bool backgroundThrottle = true;   // unfocused instances: lower priority + trim RAM
     bool exitWhenIdle       = true;   // protocol launches: quit once all Roblox windows closed
     bool autoUpdate         = true;   // check for new Roblox releases in the background
+    bool selfUpdate         = true;   // keep Noirstrap itself up to date from its GitHub releases
 
     // ---- FPS
     bool fpsUnlock = true;
